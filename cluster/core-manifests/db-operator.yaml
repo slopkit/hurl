@@ -1,0 +1,12 @@
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: db-operator
+  namespace: kube-system
+spec:
+  repo: https://db-operator.github.io/charts
+  chart: db-operator
+  version: 1.17.0
+  targetNamespace: db-operator
+  createNamespace: true

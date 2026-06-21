@@ -1,0 +1,13 @@
+# E2e / VM runtime state
+/test/state/
+/test/.state/
+/test/lib/.state/
+
+# Nix build outputs
+/result
+
+# QEMU disk images
+*.qcow2
+
+# Cursor hook runtime state
+/.cursor/hooks/state/

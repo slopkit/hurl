@@ -1,0 +1,10 @@
+layout {
+    pane split_direction="vertical" {
+        pane size="60%" command="bash" {
+            args "-c" "./test/lib/e2e-main-pane.sh"
+        }
+        pane size="40%" command="bash" {
+            args "-c" "./test/vm-log-pane.sh"
+        }
+    }
+}

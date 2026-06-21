@@ -1,0 +1,15 @@
+---
+apiVersion: kinda.rocks/v1beta1
+kind: DbInstance
+metadata:
+  name: postgres-main
+spec:
+  adminSecretRef:
+    name: postgresql-creds
+    namespace: databases
+  engine: postgres
+  generic:
+    host: postgresql.databases.svc.cluster.local
+    port: "5432"
+  monitoring:
+    enabled: false

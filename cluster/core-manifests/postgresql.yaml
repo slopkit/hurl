@@ -1,0 +1,21 @@
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: postgresql
+  namespace: kube-system
+spec:
+  repo: https://charts.bitnami.com/bitnami
+  chart: postgresql
+  version: 16.x
+  targetNamespace: databases
+  createNamespace: true
+  valuesContent: |-
+    auth:
+      postgresPassword: chang3m3n0w!
+      database: admin
+    primary:
+      persistence:
+        size: 10Gi
+    readReplicas:
+      replicaCount: 0

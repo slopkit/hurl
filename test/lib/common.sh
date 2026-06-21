@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TEST_DIR="$(cd "$LIB_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$TEST_DIR/.." && pwd)"
+STATE_DIR="${TEST_DIR}/state"
+SSH_DIR="${STATE_DIR}/ssh"
+SSH_KEY="${SSH_KEY:-$SSH_DIR/id_ed25519}"
+VM_SSH_PORT="${VM_SSH_PORT:-2222}"
+VM_PID_FILE="${STATE_DIR}/vm.pid"
+VM_LOG_FILE="${STATE_DIR}/vm.log"
+VM_LOG_TAIL_PID_FILE="${STATE_DIR}/vm-log-tail.pid"
+VM_REUSED=0
+VM_PUBKEY_FILE="${STATE_DIR}/vm-pubkey"
+VM_BUILD_RECIPE="impure-1"
+APP_NAME="${APP_NAME:-example-static}"
+DEPLOY_HOST="${DEPLOY_HOST:-deploy@127.0.0.1}"
+KUBECONFIG_PATH="${KUBECONFIG_PATH:-/etc/rancher/k3s/k3s.yaml}"
+
+log() {
+  printf '==> %s\n' "$*"
+}
+
+die() {
+  printf 'ERROR: %s\n' "$*" >&2
+  exit 1
+}
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || die "Missing required command: $1"
+}
+
+ensure_state_dir() {
+  if [ -d "${TEST_DIR}/.state" ] && [ ! -e "$STATE_DIR" ]; then
+    mv "${TEST_DIR}/.state" "$STATE_DIR"
+  fi
+  mkdir -p "$STATE_DIR" "$SSH_DIR"
+  chmod 700 "$SSH_DIR"
+  ensure_ssh_key
+}
+
+ensure_ssh_key() {
+  if [ ! -f "$SSH_KEY" ]; then
+    log "Generating SSH key for VM access ($SSH_KEY)"
+    ssh-keygen -t ed25519 -N "" -f "$SSH_KEY" >/dev/null
+  fi
+  chmod 600 "$SSH_KEY"
+}
+
+ssh_cmd() {
+  ssh \
+    -i "$SSH_KEY" \
+    -p "$VM_SSH_PORT" \
+    -o StrictHostKeyChecking=no \
+    -o UserKnownHostsFile=/dev/null \
+    -o LogLevel=ERROR \
+    "$@"
+}
+
+remote_kubectl() {
+  ssh_cmd deploy@127.0.0.1 "KUBECONFIG=$KUBECONFIG_PATH $*"
+}
+
+vm_pubkey_stamp() {
+  printf '%s:%s' "$VM_BUILD_RECIPE" "$(cat "$SSH_KEY.pub")"
+}
+
+vm_needs_rebuild() {
+  [ ! -e "$STATE_DIR/vm-result" ] && return 0
+  [ ! -f "$VM_PUBKEY_FILE" ] && return 0
+  [ "$(vm_pubkey_stamp)" != "$(cat "$VM_PUBKEY_FILE")" ]
+}
+
+build_vm() {
+  require_cmd nix
+  ensure_ssh_key
+
+  if ! vm_needs_rebuild; then
+    return 0
+  fi
+
+  export DEPLOYER_SSH_PUBLIC_KEY
+  DEPLOYER_SSH_PUBLIC_KEY="$(cat "$SSH_KEY.pub")"
+
+  log "Building NixOS k3s VM (this can take a while on first run)"
+  nix build --impure "$REPO_ROOT#vm" -o "$STATE_DIR/vm-result"
+  vm_pubkey_stamp > "$VM_PUBKEY_FILE"
+}
+
+start_vm() {
+  if vm_needs_rebuild && [ -f "$VM_PID_FILE" ] && kill -0 "$(cat "$VM_PID_FILE")" 2>/dev/null; then
+    log "SSH key changed; stopping VM for rebuild"
+    stop_vm
+  fi
+
+  if [ -f "$VM_PID_FILE" ] && kill -0 "$(cat "$VM_PID_FILE")" 2>/dev/null; then
+    log "VM already running (pid $(cat "$VM_PID_FILE"))"
+    VM_REUSED=1
+    return
+  fi
+
+  VM_REUSED=0
+  build_vm
+
+  local vm_bin
+  vm_bin="$(find "$STATE_DIR/vm-result/bin" -maxdepth 1 -name 'run-*-vm' | head -1)"
+  [ -n "$vm_bin" ] || die "Could not find VM runner under $STATE_DIR/vm-result/bin"
+
+  log "Starting k3s VM ($vm_bin)"
+  : >"$VM_LOG_FILE"
+  if [ "${DEPLOYER_E2E_ZELLIJ:-}" = "1" ]; then
+    nohup "$vm_bin" >>"$VM_LOG_FILE" 2>&1 &
+  else
+    "$vm_bin" > >(stdbuf -oL awk '{ print "[vm] " $0; fflush() }' | tee -a "$VM_LOG_FILE") 2>&1 &
+  fi
+  echo $! > "$VM_PID_FILE"
+}
+
+start_vm_log_tail() {
+  touch "$VM_LOG_FILE"
+
+  if [ "$VM_REUSED" != "1" ]; then
+    return 0
+  fi
+
+  if [ -f "$VM_LOG_TAIL_PID_FILE" ] && kill -0 "$(cat "$VM_LOG_TAIL_PID_FILE")" 2>/dev/null; then
+    return 0
+  fi
+
+  log "Streaming VM logs from $VM_LOG_FILE"
+  tail -n 0 -F "$VM_LOG_FILE" 2>/dev/null | stdbuf -oL awk '{ print "[vm] " $0; fflush() }' &
+  echo $! > "$VM_LOG_TAIL_PID_FILE"
+}
+
+stop_vm_log_tail() {
+  if [ ! -f "$VM_LOG_TAIL_PID_FILE" ]; then
+    return 0
+  fi
+
+  local pid
+  pid="$(cat "$VM_LOG_TAIL_PID_FILE")"
+  rm -f "$VM_LOG_TAIL_PID_FILE"
+
+  if kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+
+  pkill -f "tail -n 0 -F ${VM_LOG_FILE}" 2>/dev/null || true
+}
+
+wait_for_ssh() {
+  local user="${1:-deploy}"
+  local attempts="${2:-120}"
+
+  log "Waiting for SSH on 127.0.0.1:${VM_SSH_PORT} (${user}, key: $SSH_KEY)"
+  for _ in $(seq 1 "$attempts"); do
+    if ssh_cmd -o ConnectTimeout=2 "${user}@127.0.0.1" "echo ok" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  die "Timed out waiting for SSH. See $VM_LOG_FILE"
+}
+
+wait_for_k3s() {
+  log "Waiting for k3s API"
+  for i in $(seq 1 120); do
+    if remote_kubectl kubectl get nodes --no-headers 2>/dev/null | grep -q Ready; then
+      log "k3s is Ready"
+      return 0
+    fi
+    if [ $((i % 6)) -eq 0 ]; then
+      log "Still waiting for k3s... ($((i * 5))s)"
+    fi
+    sleep 5
+  done
+  die "Timed out waiting for k3s to become Ready. Check: ssh -i $SSH_KEY -p $VM_SSH_PORT deploy@127.0.0.1 'systemctl status k3s'"
+}
+
+stop_vm() {
+  if [ -f "$VM_PID_FILE" ]; then
+    local pid
+    pid="$(cat "$VM_PID_FILE")"
+    if kill -0 "$pid" 2>/dev/null; then
+      log "Stopping VM (pid $pid)"
+      kill "$pid" || true
+      wait "$pid" 2>/dev/null || true
+    fi
+    rm -f "$VM_PID_FILE"
+  fi
+}
+
+cleanup() {
+  stop_vm_log_tail
+  stop_vm
+}
+
+cleanup_keep_vm() {
+  stop_vm_log_tail
+}
+
+export_deploy_env() {
+  ensure_ssh_key
+  export REPO_ROOT SSH_KEY DEPLOY_HOST VM_SSH_PORT
+  export DEPLOY_SSH_PORT="$VM_SSH_PORT"
+  export CI_PROJECT_DIR="$REPO_ROOT"
+  export CI=true
+  export GITLAB_CI=true
+}
+
+verify_deployment() {
+  log "Waiting for $APP_NAME pod"
+  remote_kubectl kubectl wait --for=condition=ready pod -l "app=$APP_NAME" -n "$APP_NAME" --timeout=180s
+
+  log "Checking HTTP response"
+  local response
+  response="$(remote_kubectl kubectl exec -n "$APP_NAME" "deployment/$APP_NAME" -- wget -qO- http://127.0.0.1:80)"
+
+  if echo "$response" | grep -q "Hello World"; then
+    log "Deployment verified"
+  else
+    die "Unexpected response: '$response'"
+  fi
+}
