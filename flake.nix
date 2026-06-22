@@ -10,6 +10,7 @@
   outputs = { self, nixpkgs, kubenix, flake-utils, ... }:
     let
       system = "x86_64-linux";
+      lib = nixpkgs.lib;
 
       mkAppEval = { deployNix, extraModules ? [ ] }:
         kubenix.evalModules.${system} {
@@ -49,13 +50,23 @@
         inherit mkAppEval mkAppPackage;
         mkDeployNix = deployNix: mkAppPackage { inherit deployNix; };
 
-        mkDeployNixWithImage = { deployNix, image }:
+        mkDeployNixWithImage = { deployNix, image, rootDomain ? null }:
           mkAppPackage {
             inherit deployNix;
             extraModules = [
               (_: {
                 app.build.image = image;
               })
+            ] ++ lib.optionals (rootDomain != null) [
+              (_: { app.rootDomain = rootDomain; })
+            ];
+          };
+
+        mkDeployNixWithRootDomain = { deployNix, rootDomain }:
+          mkAppPackage {
+            inherit deployNix;
+            extraModules = [
+              (_: { app.rootDomain = rootDomain; })
             ];
           };
 
@@ -63,17 +74,26 @@
         appModules = ./modules;
       };
 
-      devShells.${system}.default = nixpkgs.legacyPackages.${system}.mkShell {
-        packages = with nixpkgs.legacyPackages.${system}; [
+      devShells.${system}.default = let
+        pkgs = nixpkgs.legacyPackages.${system};
+        podmanRegistries = pkgs.writeText "podman-registries.conf" ''
+          unqualified-search-registries = ["docker.io"]
+        '';
+      in pkgs.mkShell {
+        packages = with pkgs; [
           kubectl
           kubenix.packages.${system}.default
           gitlab-runner
-          docker
+          gitlab-ci-local
+          podman
           openssh
           curl
           jq
           zellij
         ];
+        shellHook = ''
+          export CONTAINERS_REGISTRIES_CONF="${podmanRegistries}"
+        '';
       };
     };
 }

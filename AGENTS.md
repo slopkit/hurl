@@ -1,10 +1,11 @@
 ## Learned User Preferences
 
-- Prefer minimal example apps with fewer files; static hello-world in a single `deploy.nix` over multi-file Node/dockerfile apps for tests.
-- Run e2e tests via `nix develop -c ./test/e2e.sh` because tools like `gitlab-runner` are provided by the dev shell, not the host PATH.
-- Use zellij (not tmux) for the default e2e split layout: test output on top, VM logs on bottom (`--no-zellij` for single-terminal mode).
+- Prefer minimal example apps with fewer files; static hello-world in a single `deploy.nix` over multi-file Node/dockerfile apps when testing static deploys.
+- Run e2e tests via `nix develop -c ./test/e2e.sh` because tools like `gitlab-ci-local`, `podman`, and `zellij` are provided by the dev shell, not the host PATH.
+- Use zellij (not tmux) for the default e2e split layout: e2e output on top; VM logs and k9s (SSH into VM) on the bottom left/right (`--no-zellij` for single-terminal mode).
 - Test VM must forward HTTP, HTTPS, and Kubernetes ports; use alternate host ports when defaults conflict rather than dropping forwards.
 - e2e and deploy scripts should default to SSH key auth via `test/state/ssh/id_ed25519`, not passwords.
+- VM should stay running after e2e by default (`KEEP_VM=1`); use `--stop-vm` or `--cleanup-only` to tear down.
 
 ## Learned Workspace Facts
 
@@ -13,5 +14,8 @@
 - Test QEMU VM port forwards: SSH 2222, HTTP 18080, HTTPS 18443, Kubernetes 16443 (`cluster/vm-test.nix`).
 - VM SSH is key-only; test key at `test/state/ssh/id_ed25519`; VM build output at `test/state/vm-result`; VM build must use `nix build --impure` so `DEPLOYER_SSH_PUBLIC_KEY` is embedded.
 - Remote `kubectl` on the VM requires `KUBECONFIG=/etc/rancher/k3s/k3s.yaml` (set in `cluster/configuration.nix` and test/deploy scripts).
-- E2e test deploys `apps/example-static` via gitlab-runner shell executor and verifies "Hello World" over HTTP inside the pod.
-- devShell packages: kubectl, kubenix, gitlab-runner, docker, openssh, curl, jq, zellij.
+- E2e default deploys `apps/example` (dockerfile) via `gitlab-ci-local` + podman; `gitlab-runner exec` was removed in Runner 17+.
+- Test runtime state lives under gitignored `test/state/` (VM build, SSH keys, logs, gitlab-ci-local artifacts).
+- devShell packages: kubectl, kubenix, gitlab-runner, gitlab-ci-local, podman, openssh, curl, jq, zellij.
+- gitlab-ci-local bind-mounts `test/state/ssh` into the CI container (gitignored, not copied into gcl volume); dockerfile deploys need nested podman (`--privileged`, storage volume).
+- Set `CONTAINER_PLATFORM=linux/amd64` (default in deploy scripts) to avoid nginx/docker exec format errors on the x86_64 VM.

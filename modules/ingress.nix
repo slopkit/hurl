@@ -4,19 +4,22 @@ let
   app = config.app;
   inherit (lib) mkIf;
   domain = if app.domain != null then app.domain else "${app.name}.${app.rootDomain}";
+  localDev = lib.hasInfix "nip.io" domain;
 in {
   config = mkIf (app ? name) {
-    kubernetes.resources.ingresses."${app.name}" = {
+    kubernetes.resources.ingresses.${app.name} = {
       metadata = {
         namespace = app.name;
         annotations = {
+          "traefik.ingress.kubernetes.io/router.entrypoints" =
+            if localDev then "web" else "websecure";
+        } // lib.optionalAttrs (!localDev) {
           "cert-manager.io/cluster-issuer" = "letsencrypt-prod";
-          "traefik.ingress.kubernetes.io/router.entrypoints" = "websecure";
         };
       };
       spec = {
         ingressClassName = "traefik";
-        tls = [{
+        tls = lib.optionals (!localDev) [{
           hosts = [ domain ];
           secretName = "${app.name}-tls";
         }];

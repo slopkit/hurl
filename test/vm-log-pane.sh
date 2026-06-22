@@ -5,8 +5,10 @@ TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VM_LOG_FILE="${TEST_DIR}/state/vm.log"
 
 printf '\033]0;deployer VM logs\033\\'
-echo "VM logs: $VM_LOG_FILE"
-echo "Waiting for VM output..."
+echo "==> deployer e2e (VM log pane)"
+echo "    log:  $VM_LOG_FILE"
+echo "    waiting for VM output..."
+echo ""
 
 while [ ! -f "$VM_LOG_FILE" ]; do
   sleep 0.2

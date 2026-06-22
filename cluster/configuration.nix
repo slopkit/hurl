@@ -7,6 +7,10 @@ let
 
   coreManifests = ./core-manifests;
 in {
+  imports = [
+    ./deployed-apps-welcome.nix
+  ];
+
   # Minimal NixOS config for a k3s server node
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
@@ -49,6 +53,17 @@ in {
   # Allow deploy user to run kubectl
   environment.systemPackages = with pkgs; [ kubectl ];
   environment.variables.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
+
+  # CI image import fallback when registry push is unavailable
+  security.sudo.extraRules = [{
+    users = [ "deploy" ];
+    commands = [{
+      command = "${pkgs.k3s}/bin/k3s ctr images import *";
+      options = [ "NOPASSWD" ];
+    }];
+  }];
+
+  deployer.welcome.enable = true;
 
   system.stateVersion = "24.11";
 }

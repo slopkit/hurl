@@ -1,15 +1,11 @@
-stages:
-  - deploy
+include:
+  - local: ci/gitlab-deploy.yml
 
 variables:
-  DEPLOY_NIX: "apps/example-static/deploy.nix"
+  DEPLOY_NIX: apps/example/deploy.nix
+  DEPLOY_CI_IMAGE: deployer-ci:local
 
 deploy:
-  stage: deploy
+  extends: .deployer:deploy
   tags:
     - deployer-test
-  script:
-    - ./ci/deploy.sh "$DEPLOY_NIX" "$DEPLOY_HOST"
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "web"'
-    - if: '$CI_COMMIT_BRANCH'

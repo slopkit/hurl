@@ -5,54 +5,102 @@ TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=test/lib/common.sh
 source "$TEST_DIR/lib/common.sh"
 
-CONFIG_FILE="${STATE_DIR}/gitlab-runner-config.toml"
-RUNNER_HOME="${STATE_DIR}/gitlab-runner"
-
-setup_gitlab_runner() {
-  require_cmd gitlab-runner
-
-  mkdir -p "$RUNNER_HOME"
-  cat > "$CONFIG_FILE" <<EOF
-check_interval = 0
-concurrent = 1
-
-[[runners]]
-  name = "deployer-test"
-  url = "http://gitlab.example.local"
-  token = "local-test-token"
-  executor = "shell"
-  shell = "bash"
-  builds_dir = "${RUNNER_HOME}/builds"
-  cache_dir = "${RUNNER_HOME}/cache"
-  [runners.custom_build_dir]
-  [runners.cache]
-    MaxUploadedArchiveSize = 0
-EOF
+ensure_ci_image() {
+  local tag="${DEPLOY_CI_IMAGE:-deployer-ci:local}"
+  log "Ensuring CI job image ($tag)"
+  podman build -q -t "$tag" -f "$REPO_ROOT/ci/Dockerfile" "$REPO_ROOT"
 }
 
-run_deploy_job() {
-  setup_gitlab_runner
-  export_deploy_env
-  cd "$REPO_ROOT"
+needs_nested_containers() {
+  grep -q 'type\s*=\s*"dockerfile"' "$REPO_ROOT/$DEPLOY_NIX"
+}
 
-  log "Running deploy job via gitlab-runner (shell executor)"
-  if gitlab-runner exec shell deploy \
-    --config "$CONFIG_FILE" \
-    --env "DEPLOY_HOST=${DEPLOY_HOST}" \
-    --env "DEPLOY_SSH_PORT=${DEPLOY_SSH_PORT}" \
-    --env "SSH_KEY=${SSH_KEY}" \
-    --env "CI_PROJECT_DIR=${CI_PROJECT_DIR}" 2>/dev/null; then
+podman_storage_mount_args() {
+  if ! needs_nested_containers; then
     return 0
   fi
 
-  log "gitlab-runner exec unavailable; running CI job script directly with runner env"
-  export CI_JOB_NAME=deploy
-  export CI_JOB_STAGE=deploy
-  export CI_PIPELINE_SOURCE=web
-  ./ci/deploy.sh "$DEPLOY_NIX" "$DEPLOY_HOST"
+  mkdir -p "${STATE_DIR}/ci-podman-storage"
+  printf '%s\n' --volume "${STATE_DIR}/ci-podman-storage:/var/lib/containers"
 }
 
-DEPLOY_NIX="${DEPLOY_NIX:-apps/example-static/deploy.nix}"
+podman_socket_mount_args() {
+  if ! needs_nested_containers; then
+    return 0
+  fi
+
+  local sock
+  for sock in \
+    "${XDG_RUNTIME_DIR:-}/podman/podman.sock" \
+    "/run/user/$(id -u)/podman/podman.sock" \
+    /run/podman/podman.sock \
+    /var/run/podman/podman.sock; do
+    if [ -S "$sock" ]; then
+      printf '%s\n' \
+        --volume "${sock}:/var/run/podman/podman.sock" \
+        --variable "CONTAINER_HOST=unix:///var/run/podman/podman.sock"
+      return 0
+    fi
+  done
+
+  printf 'NOTE: No podman socket on host; CI container will use its own podman\n' >&2
+}
+
+ssh_key_mount_args() {
+  ensure_ssh_key
+  if [ ! -f "$SSH_KEY" ]; then
+    die "SSH key not found: $SSH_KEY"
+  fi
+  # gitlab-ci-local copies the repo into an isolated volume; test/state is gitignored
+  # and not included. Bind-mount the key dir at the same path so SSH_KEY works in-container.
+  printf '%s\n' --volume "${SSH_DIR}:${SSH_DIR}:ro"
+}
+
+run_deploy_job() {
+  require_cmd gitlab-ci-local
+  require_cmd podman
+
+  export_deploy_env
+  cd "$REPO_ROOT"
+
+  ensure_ci_image
+
+  if git rev-parse --git-dir >/dev/null 2>&1 && \
+     git remote get-url origin >/dev/null 2>&1 && \
+     ! git symbolic-ref --quiet refs/remotes/origin/HEAD >/dev/null 2>&1; then
+    git remote set-head origin -a >/dev/null 2>&1 || git remote set-head origin main >/dev/null 2>&1 || true
+  fi
+
+  local gcl_args=(
+    --cwd .
+    --container-executable podman
+    --variable "DEPLOY_HOST=${DEPLOY_HOST}"
+    --variable "DEPLOY_SSH_PORT=${DEPLOY_SSH_PORT}"
+    --variable "SSH_KEY=${SSH_KEY}"
+    --variable "DEPLOY_NIX=${DEPLOY_NIX}"
+    --variable "DEPLOY_CI_IMAGE=${DEPLOY_CI_IMAGE:-deployer-ci:local}"
+    --variable "CONTAINER_RUNTIME=podman"
+    --variable "CONTAINER_PLATFORM=${CONTAINER_PLATFORM:-linux/amd64}"
+    --variable "CI_PIPELINE_SOURCE=web"
+    --ignore-predefined-vars CI_PIPELINE_SOURCE
+    --network host
+    --cleanup
+  )
+
+  if needs_nested_containers; then
+    gcl_args+=(--privileged)
+  fi
+
+  # gitlab-runner exec was removed in Runner 17+. gitlab-ci-local runs the job
+  # container via podman. Nested podman is only needed for dockerfile app deploys.
+  log "Running deploy job via gitlab-ci-local (podman executor)"
+  mapfile -t podman_mount_args < <(podman_socket_mount_args)
+  mapfile -t podman_storage_args < <(podman_storage_mount_args)
+  mapfile -t ssh_mount_args < <(ssh_key_mount_args)
+  gitlab-ci-local deploy "${gcl_args[@]}" "${podman_mount_args[@]}" "${podman_storage_args[@]}" "${ssh_mount_args[@]}"
+}
+
+DEPLOY_NIX="${DEPLOY_NIX:-$DEFAULT_DEPLOY_NIX}"
 export DEPLOY_NIX
 
 run_deploy_job

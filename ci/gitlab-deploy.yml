@@ -1,0 +1,68 @@
+# Reusable GitLab CI deploy configuration for Web Agency (Nix + k3s).
+#
+# Import from another project:
+#
+#   include:
+#     - project: dev-agency/deployer
+#       ref: main
+#       file: /ci/gitlab-deploy.yml
+#
+#   variables:
+#     DEPLOY_NIX: deploy.nix
+#
+#   deploy:
+#     extends: .deployer:deploy
+#     tags: [your-runner-tag]
+#
+# Required CI/CD variables (Settings → CI/CD → Variables):
+#   DEPLOY_HOST              SSH target, e.g. deploy@k3s.example.com
+#   DEPLOY_SSH_KEY           File variable: private key for DEPLOY_HOST
+#     — or —
+#   DEPLOY_SSH_PRIVATE_KEY   Variable: private key contents (masked)
+#
+# Optional CI/CD variables:
+#   DEPLOY_SSH_PORT          SSH port (default: 22, or 2222 for deploy@127.0.0.1)
+#   DEPLOYER_ROOT_DOMAIN     Ingress root domain (default: apps.example.com)
+#   DOCKER_REGISTRY          Image registry for dockerfile apps
+#   DEPLOY_CI_IMAGE          Job container image (must include nix, podman, openssh)
+#   DEPLOYER_PROJECT_PATH    deployer repo path (default: dev-agency/deployer)
+#   DEPLOYER_REF             deployer git ref (default: main)
+#   DEPLOYER_CLONE_URL       Full git URL when CI_JOB_TOKEN cannot clone deployer
+#
+# The importing project must provide flake.nix (inputs deployer) and deploy.nix.
+
+stages:
+  - deploy
+
+variables:
+  DEPLOY_NIX: deploy.nix
+  CONTAINER_RUNTIME: podman
+  CONTAINER_PLATFORM: linux/amd64
+  DEPLOYER_PROJECT_PATH: dev-agency/deployer
+  DEPLOYER_REF: main
+
+.deployer:setup:
+  image: $DEPLOY_CI_IMAGE
+  before_script:
+    - |
+      if [ -f ./ci/setup-deploy-ci.sh ]; then
+        bash ./ci/setup-deploy-ci.sh
+      elif [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
+        project="${DEPLOYER_PROJECT_PATH:-dev-agency/deployer}"
+        ref="${DEPLOYER_REF:-main}"
+        git clone --depth 1 --branch "$ref" \
+          "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}.git" .deployer
+        bash .deployer/ci/setup-deploy-ci.sh
+      else
+        echo "ERROR: Cannot find ci/setup-deploy-ci.sh (not in deployer repo and not in GitLab CI)" >&2
+        exit 1
+      fi
+
+.deployer:deploy:
+  extends: .deployer:setup
+  stage: deploy
+  script:
+    - "$DEPLOYER_SCRIPT" "$DEPLOY_NIX" "$DEPLOY_HOST"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_BRANCH

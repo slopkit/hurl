@@ -11,3 +11,6 @@
 
 # Cursor hook runtime state
 /.cursor/hooks/state/
+
+# gitlab-ci-local working files
+/.gitlab-ci-local/

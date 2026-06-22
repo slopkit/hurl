@@ -3,6 +3,8 @@
 let
   app = config.app;
   inherit (lib) mkIf;
+  # Explicit tag; deploy.sh pre-pulls this with --platform linux/amd64 for the test VM.
+  staticImage = "docker.io/library/nginx:1.27.4-alpine";
 in {
   config = mkIf (app.type == "static") {
     kubernetes.resources.deployments.${app.name} = {
@@ -14,7 +16,7 @@ in {
           metadata.labels.app = app.name;
           spec = {
             containers.${app.name} = {
-              image = "nginx:alpine";
+              image = staticImage;
               imagePullPolicy = "IfNotPresent";
               ports = [{ containerPort = 80; protocol = "TCP"; }];
               envFrom = [{

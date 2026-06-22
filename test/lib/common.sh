@@ -13,8 +13,9 @@ VM_LOG_FILE="${STATE_DIR}/vm.log"
 VM_LOG_TAIL_PID_FILE="${STATE_DIR}/vm-log-tail.pid"
 VM_REUSED=0
 VM_PUBKEY_FILE="${STATE_DIR}/vm-pubkey"
-VM_BUILD_RECIPE="impure-1"
-APP_NAME="${APP_NAME:-example-static}"
+VM_BUILD_RECIPE="impure-6"
+APP_NAME="${APP_NAME:-example}"
+DEFAULT_DEPLOY_NIX="apps/example/deploy.nix"
 DEPLOY_HOST="${DEPLOY_HOST:-deploy@127.0.0.1}"
 KUBECONFIG_PATH="${KUBECONFIG_PATH:-/etc/rancher/k3s/k3s.yaml}"
 
@@ -109,12 +110,15 @@ start_vm() {
 
   log "Starting k3s VM ($vm_bin)"
   : >"$VM_LOG_FILE"
-  if [ "${DEPLOYER_E2E_ZELLIJ:-}" = "1" ]; then
-    nohup "$vm_bin" >>"$VM_LOG_FILE" 2>&1 &
-  else
-    "$vm_bin" > >(stdbuf -oL awk '{ print "[vm] " $0; fflush() }' | tee -a "$VM_LOG_FILE") 2>&1 &
+  nohup setsid "$vm_bin" >>"$VM_LOG_FILE" 2>&1 &
+  echo $! >"$VM_PID_FILE"
+  disown -h "$!" 2>/dev/null || true
+
+  if [ "${DEPLOYER_E2E_ZELLIJ:-}" != "1" ]; then
+    tail -n 0 -F "$VM_LOG_FILE" 2>/dev/null \
+      | stdbuf -oL awk '{ print "[vm] " $0; fflush() }' &
+    echo $! >"$VM_LOG_TAIL_PID_FILE"
   fi
-  echo $! > "$VM_PID_FILE"
 }
 
 start_vm_log_tail() {
@@ -201,26 +205,52 @@ cleanup_keep_vm() {
   stop_vm_log_tail
 }
 
+resolve_app_from_deploy_nix() {
+  local deploy_nix="${1:-${DEPLOY_NIX:-$DEFAULT_DEPLOY_NIX}}"
+  if [ ! -f "$REPO_ROOT/$deploy_nix" ]; then
+    die "Deploy nix not found: $deploy_nix"
+  fi
+  APP_NAME="$(grep -oP 'name\s*=\s*"\K[^"]+' "$REPO_ROOT/$deploy_nix" | head -1)"
+  [ -n "$APP_NAME" ] || die "Could not read app name from $deploy_nix"
+}
+
+verify_pattern() {
+  if [ -n "${VERIFY_GREP:-}" ]; then
+    printf '%s' "$VERIFY_GREP"
+    return 0
+  fi
+  case "$APP_NAME" in
+    example-static) printf '%s' "Hello World" ;;
+    example) printf '%s' "Hello from example" ;;
+    *) die "Set VERIFY_GREP to verify app $APP_NAME" ;;
+  esac
+}
+
 export_deploy_env() {
   ensure_ssh_key
-  export REPO_ROOT SSH_KEY DEPLOY_HOST VM_SSH_PORT
+  resolve_app_from_deploy_nix "${DEPLOY_NIX:-$DEFAULT_DEPLOY_NIX}"
+  export REPO_ROOT SSH_KEY DEPLOY_HOST VM_SSH_PORT APP_NAME
   export DEPLOY_SSH_PORT="$VM_SSH_PORT"
+  export CONTAINER_PLATFORM="${CONTAINER_PLATFORM:-linux/amd64}"
   export CI_PROJECT_DIR="$REPO_ROOT"
   export CI=true
   export GITLAB_CI=true
 }
 
 verify_deployment() {
-  log "Waiting for $APP_NAME pod"
-  remote_kubectl kubectl wait --for=condition=ready pod -l "app=$APP_NAME" -n "$APP_NAME" --timeout=180s
+  local pattern
+  pattern="$(verify_pattern)"
+
+  log "Waiting for $APP_NAME deployment"
+  remote_kubectl kubectl rollout status "deployment/$APP_NAME" -n "$APP_NAME" --timeout=180s
 
   log "Checking HTTP response"
   local response
   response="$(remote_kubectl kubectl exec -n "$APP_NAME" "deployment/$APP_NAME" -- wget -qO- http://127.0.0.1:80)"
 
-  if echo "$response" | grep -q "Hello World"; then
+  if echo "$response" | grep -q "$pattern"; then
     log "Deployment verified"
   else
-    die "Unexpected response: '$response'"
+    die "Unexpected response (expected '$pattern'): '$response'"
   fi
 }

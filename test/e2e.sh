@@ -4,10 +4,11 @@ set -euo pipefail
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$TEST_DIR/.." && pwd)"
 
-KEEP_VM="${KEEP_VM:-0}"
+KEEP_VM="${KEEP_VM:-1}"
 SKIP_VERIFY="${SKIP_VERIFY:-0}"
 USE_ZELLIJ="${USE_ZELLIJ:-1}"
 E2E_INTERNAL="${E2E_INTERNAL:-0}"
+DEFAULT_DEPLOY_NIX="${DEPLOY_NIX:-apps/example/deploy.nix}"
 
 usage() {
   cat <<'EOF'
@@ -15,13 +16,13 @@ Usage: ./test/e2e.sh [options]
 
 End-to-end test:
   1. Build and boot a NixOS VM with k3s
-  2. Run the GitLab CI deploy job via gitlab-runner
-  3. Verify the static app responds
+  2. Run the GitLab CI deploy job via gitlab-ci-local (podman executor; replaces gitlab-runner exec)
+  3. Verify the deployed app responds over HTTP
 
-By default runs in zellij: test output on top, VM logs on bottom.
+By default runs in zellij when launched from a plain terminal: e2e output on top, VM logs and k9s (in the VM) on the bottom. Falls back to inline logs inside tmux/zellij.
 
 Options:
-  --keep-vm         Leave the VM running after the test
+  --stop-vm         Stop the VM when the test finishes (default: keep running)
   --skip-verify     Skip HTTP verification
   --no-zellij       Run in the current terminal (no split pane)
   --cleanup-only    Stop the VM and exit
@@ -29,15 +30,20 @@ Options:
 
 Environment:
   SSH_KEY           Private key for VM access (default: test/state/ssh/id_ed25519)
+  DEPLOY_NIX        App deploy.nix path (default: apps/example/deploy.nix)
+  APP_NAME          Derived from DEPLOY_NIX when unset
+  VERIFY_GREP       Substring expected in HTTP response (default: per app)
   VM_SSH_PORT       VM forwarded SSH port (default: 2222)
   USE_ZELLIJ=0      Same as --no-zellij
   Host ports: HTTP 18080, HTTPS 18443, Kubernetes 16443
+  Local app URLs: http://<app>.127.0.0.1.nip.io:18080/ (nip.io resolves to 127.0.0.1)
 EOF
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --keep-vm) KEEP_VM=1 ;;
+    --stop-vm) KEEP_VM=0 ;;
     --skip-verify) SKIP_VERIFY=1 ;;
     --no-zellij) USE_ZELLIJ=0 ;;
     --internal) E2E_INTERNAL=1 ;;
@@ -62,29 +68,43 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$E2E_INTERNAL" != "1" ] && [ "$USE_ZELLIJ" = "1" ]; then
-  if ! command -v zellij >/dev/null 2>&1; then
+  if [ -n "${TMUX:-}" ] || [ -n "${ZELLIJ:-}" ]; then
+    echo "NOTE: Already inside tmux/zellij; running here with inline VM logs." >&2
+    USE_ZELLIJ=0
+  elif ! command -v zellij >/dev/null 2>&1; then
     echo "WARNING: zellij not found, running without split logs (use --no-zellij to silence)" >&2
     USE_ZELLIJ=0
   elif [ ! -t 1 ]; then
+    USE_ZELLIJ=0
+  elif ! command -v gitlab-ci-local >/dev/null 2>&1; then
+    echo "WARNING: gitlab-ci-local not in PATH; run via nix develop -c ./test/e2e.sh" >&2
     USE_ZELLIJ=0
   else
     # shellcheck source=test/lib/zellij-run.sh
     source "$TEST_DIR/lib/zellij-run.sh"
     e2e_args=()
-    [ "$KEEP_VM" = "1" ] && e2e_args+=(--keep-vm)
+    [ "$KEEP_VM" = "0" ] && e2e_args+=(--stop-vm)
     [ "$SKIP_VERIFY" = "1" ] && e2e_args+=(--skip-verify)
+    export DEPLOY_NIX="${DEPLOY_NIX:-$DEFAULT_DEPLOY_NIX}"
+    export KEEP_VM
     launch_e2e_zellij "$REPO_ROOT" "${e2e_args[@]}"
     exit 0
   fi
 fi
 
+export DEPLOY_NIX="${DEPLOY_NIX:-$DEFAULT_DEPLOY_NIX}"
+
 # shellcheck source=test/lib/common.sh
 source "$TEST_DIR/lib/common.sh"
+
+resolve_app_from_deploy_nix "$DEPLOY_NIX"
+export APP_NAME
 
 export DEPLOYER_E2E_ZELLIJ="${DEPLOYER_E2E_ZELLIJ:-$([ "$USE_ZELLIJ" = "1" ] && echo 1 || echo 0)}"
 
 require_cmd nix
-require_cmd gitlab-runner
+require_cmd podman
+require_cmd gitlab-ci-local
 
 ensure_state_dir
 if [ "$KEEP_VM" = "1" ]; then
@@ -101,7 +121,7 @@ fi
 wait_for_ssh deploy
 wait_for_k3s
 
-log "Running GitLab deploy job"
+log "Running GitLab deploy job ($DEPLOY_NIX)"
 bash "$TEST_DIR/run-ci-job.sh"
 
 if [ "$SKIP_VERIFY" != "1" ]; then
@@ -111,11 +131,14 @@ fi
 log "E2E test passed"
 
 if [ "$KEEP_VM" = "1" ]; then
-  log "VM left running. SSH: ssh -i $SSH_KEY -p $VM_SSH_PORT deploy@127.0.0.1"
+  stop_vm_log_tail
+  trap - EXIT
+  log "VM left running (pid $(cat "$VM_PID_FILE" 2>/dev/null || echo unknown))"
+  log "SSH: ssh -i $SSH_KEY -p $VM_SSH_PORT deploy@127.0.0.1"
   log "VM logs: tail -F $VM_LOG_FILE"
-  log "Cleanup later with: ./test/e2e.sh --cleanup-only"
+  log "Stop later with: ./test/e2e.sh --cleanup-only"
 fi
 
 if [ "$DEPLOYER_E2E_ZELLIJ" = "1" ]; then
-  log "Detach zellij with Ctrl-o d (VM log pane stays open)"
+  log "Detach zellij with Ctrl-o d (VM log and k9s panes stay open)"
 fi

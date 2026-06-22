@@ -31,5 +31,8 @@
     KbdInteractiveAuthentication = lib.mkDefault false;
   };
 
-  environment.systemPackages = with pkgs; [ curl ];
+  environment.systemPackages = with pkgs; [ curl k9s ];
+
+  deployer.welcome.testMode = true;
+  deployer.welcome.hostHttpPort = 18080;
 }

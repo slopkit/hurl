@@ -10,8 +10,11 @@ set -euo pipefail
 #   DOCKER_REGISTRY    Container registry (default: ghcr.io/web-agency)
 #   GIT_COMMIT         Image tag (default: git HEAD or "latest")
 #   SSH_KEY            Path to SSH private key (default: test/state/ssh/id_ed25519 when present)
-  DEPLOY_SSH_PORT    SSH port (default: 2222 for 127.0.0.1)
+#   DEPLOY_SSH_PORT    SSH port (default: 2222 for 127.0.0.1)
 #   KUBECONFIG         Optional local kubeconfig instead of SSH apply
+#   CONTAINER_RUNTIME  Container CLI (default: podman)
+#   CONTAINER_PLATFORM OCI platform for builds/pulls (default: linux/amd64)
+#   DEPLOYER_ROOT_DOMAIN  Ingress root domain (default: 127.0.0.1.nip.io for deploy@127.0.0.1)
 #
 # Example (monorepo):
 #   ./ci/deploy.sh ./apps/my-app/deploy.nix deploy@127.0.0.1
@@ -46,6 +49,86 @@ echo "  repo root:  $REPO_ROOT"
 
 cd "$REPO_ROOT"
 
+CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-podman}"
+CONTAINER_PLATFORM="${CONTAINER_PLATFORM:-linux/amd64}"
+STATIC_NGINX_IMAGE="docker.io/library/nginx:1.27.4-alpine"
+
+ssh_common_opts() {
+  local opts=(-p "${DEPLOY_SSH_PORT:-22}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
+  if [ -n "${SSH_KEY:-}" ]; then
+    opts=(-i "$SSH_KEY" "${opts[@]}")
+  fi
+  printf '%s\n' "${opts[@]}"
+}
+
+import_image_to_vm() {
+  local ssh_opts
+  mapfile -t ssh_opts < <(ssh_common_opts)
+
+  import_via() {
+    local target="$1" remote_cmd="$2"
+    "$CONTAINER_RUNTIME" save "$IMAGE" | ssh "${ssh_opts[@]}" "$target" "$remote_cmd"
+  }
+
+  if [[ "$VM_HOST" == *@* ]]; then
+    import_via "root@${VM_HOST#*@}" "k3s ctr images import -" && return 0
+  fi
+  import_via "$VM_HOST" "sudo -n k3s ctr images import -"
+}
+
+vm_root_host() {
+  if [[ "$VM_HOST" == *@* ]]; then
+    printf 'root@%s' "${VM_HOST#*@}"
+  else
+    printf '%s' "$VM_HOST"
+  fi
+}
+
+resolve_root_domain() {
+  if [ -n "${DEPLOYER_ROOT_DOMAIN:-}" ]; then
+    printf '%s' "$DEPLOYER_ROOT_DOMAIN"
+  elif [[ "${VM_HOST:-}" == *"127.0.0.1"* ]]; then
+    printf '%s' "127.0.0.1.nip.io"
+  else
+    printf '%s' "apps.example.com"
+  fi
+}
+
+ensure_static_image_on_vm() {
+  if [ -z "$VM_HOST" ] || ! grep -q 'type\s*=\s*"static"' "$DEPLOY_NIX"; then
+    return 0
+  fi
+
+  local ssh_opts target
+  mapfile -t ssh_opts < <(ssh_common_opts)
+  target="$(vm_root_host)"
+
+  echo ""
+  echo "--- Ensuring $STATIC_NGINX_IMAGE ($CONTAINER_PLATFORM) on cluster ---"
+  ssh "${ssh_opts[@]}" "$target" "
+    k3s ctr images rm docker.io/library/nginx:alpine 2>/dev/null || true
+    k3s ctr images rm $STATIC_NGINX_IMAGE 2>/dev/null || true
+    k3s ctr images pull --platform $CONTAINER_PLATFORM $STATIC_NGINX_IMAGE
+  "
+}
+
+refresh_vm_welcome() {
+  [ -n "$VM_HOST" ] || return 0
+  local ssh_opts target
+  mapfile -t ssh_opts < <(ssh_common_opts)
+  target="$(vm_root_host)"
+  ssh "${ssh_opts[@]}" "$target" "systemctl start deployer-apps-welcome.service" 2>/dev/null || true
+}
+
+print_vm_welcome() {
+  [ -n "$VM_HOST" ] || return 0
+  local ssh_opts
+  mapfile -t ssh_opts < <(ssh_common_opts)
+  echo ""
+  echo "--- Deployed app links (VM console banner) ---"
+  ssh "${ssh_opts[@]}" "$VM_HOST" "cat /etc/issue" 2>/dev/null || true
+}
+
 IMAGE=""
 if grep -q 'type\s*=\s*"dockerfile"' "$DEPLOY_NIX"; then
   REGISTRY="${DOCKER_REGISTRY:-ghcr.io/web-agency}"
@@ -61,23 +144,22 @@ if grep -q 'type\s*=\s*"dockerfile"' "$DEPLOY_NIX"; then
     DOCKERFILE=$(grep -oP 'dockerfile\s*=\s*"\K[^"]+' "$DEPLOY_NIX" || echo "Dockerfile")
   fi
 
-  docker build -t "$IMAGE" -f "$APP_DIR/$DOCKERFILE" "$APP_DIR"
-  docker tag "$IMAGE" "$IMAGE_LATEST"
-  docker push "$IMAGE" || {
+  "$CONTAINER_RUNTIME" build \
+    --platform "$CONTAINER_PLATFORM" \
+    --build-arg "TARGETOS=${CONTAINER_PLATFORM%%/*}" \
+    --build-arg "TARGETARCH=${CONTAINER_PLATFORM#*/}" \
+    -t "$IMAGE" -f "$APP_DIR/$DOCKERFILE" "$APP_DIR"
+  "$CONTAINER_RUNTIME" tag "$IMAGE" "$IMAGE_LATEST"
+  "$CONTAINER_RUNTIME" push "$IMAGE" || {
     echo "Push failed; importing image directly into the cluster VM..."
     if [ -n "$VM_HOST" ]; then
-      SSH_OPTS=()
-      if [ -n "${SSH_KEY:-}" ]; then
-        SSH_OPTS=(-i "$SSH_KEY")
-      fi
-      docker save "$IMAGE" | ssh "${SSH_OPTS[@]}" -p "${DEPLOY_SSH_PORT:-22}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-        "$VM_HOST" "sudo k3s ctr images import -"
+      import_image_to_vm
     else
-      echo "ERROR: docker push failed and no VM host was provided for image import"
+      echo "ERROR: image push failed and no VM host was provided for image import"
       exit 1
     fi
   }
-  docker push "$IMAGE_LATEST" 2>/dev/null || true
+  "$CONTAINER_RUNTIME" push "$IMAGE_LATEST" 2>/dev/null || true
 
   echo "Image ready: $IMAGE"
 fi
@@ -96,6 +178,9 @@ if [ ! -f flake.nix ]; then
   exit 1
 fi
 
+DEPLOY_ROOT_DOMAIN="$(resolve_root_domain)"
+echo "  root domain: $DEPLOY_ROOT_DOMAIN"
+
 if [ -n "$IMAGE" ]; then
   DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
   nix build --impure --expr "
@@ -104,21 +189,38 @@ if [ -n "$IMAGE" ]; then
     in flake.lib.x86_64-linux.mkDeployNixWithImage {
       deployNix = /. + \"${DEPLOY_NIX_ABS#/}\";
       image = \"${IMAGE}\";
+      rootDomain = \"${DEPLOY_ROOT_DOMAIN}\";
     }
   " -o "$BUILD_DIR/result"
 else
-  nix build ".#$APP_NAME" -o "$BUILD_DIR/result"
+  DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
+  nix build --impure --expr "
+    let
+      flake = builtins.getFlake \"${REPO_ROOT}\";
+    in flake.lib.x86_64-linux.mkDeployNixWithRootDomain {
+      deployNix = /. + \"${DEPLOY_NIX_ABS#/}\";
+      rootDomain = \"${DEPLOY_ROOT_DOMAIN}\";
+    }
+  " -o "$BUILD_DIR/result"
 fi
 
-apply_manifests() {
-  if [ -d "$BUILD_DIR/result" ] && [ -f "$BUILD_DIR/result/manifests.json" ]; then
-    kubectl apply -f "$BUILD_DIR/result/manifests.json"
+resolve_manifests() {
+  if [ -f "$BUILD_DIR/result/manifests.json" ]; then
+    printf '%s' "$BUILD_DIR/result/manifests.json"
+  elif [ -f "$BUILD_DIR/result" ]; then
+    printf '%s' "$BUILD_DIR/result"
   elif [ -d "$BUILD_DIR/result" ]; then
-    kubectl apply -f "$BUILD_DIR/result"
+    printf '%s' "$BUILD_DIR/result"
   else
-    echo "ERROR: No build output found at $BUILD_DIR/result"
-    exit 1
+    echo "ERROR: No build output found at $BUILD_DIR/result" >&2
+    return 1
   fi
+}
+
+apply_manifests() {
+  local manifest
+  manifest="$(resolve_manifests)" || exit 1
+  kubectl apply -f "$manifest"
 }
 
 if [ -n "${KUBECONFIG:-}" ]; then
@@ -126,22 +228,35 @@ if [ -n "${KUBECONFIG:-}" ]; then
   echo "--- Applying manifests with local kubeconfig ---"
   apply_manifests
 elif [ -n "$VM_HOST" ]; then
+  ensure_static_image_on_vm
+
   echo ""
   echo "--- Applying manifests to $VM_HOST ---"
 
-  SSH_OPTS=(-p "${DEPLOY_SSH_PORT:-22}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
-  KUBECTL="KUBECONFIG=${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml} kubectl"
+  SSH_COMMON=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
   if [ -n "${SSH_KEY:-}" ]; then
-    SSH_OPTS=(-i "$SSH_KEY" "${SSH_OPTS[@]}")
+    SSH_COMMON=(-i "$SSH_KEY" "${SSH_COMMON[@]}")
+  fi
+  SSH_OPTS=(-p "${DEPLOY_SSH_PORT:-22}" "${SSH_COMMON[@]}")
+  KUBECTL="KUBECONFIG=${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml} kubectl"
+
+  manifest="$(resolve_manifests)" || exit 1
+  remote_manifest_dir="/home/deploy/$APP_NAME-manifests"
+
+  if [ -f "$manifest" ]; then
+    ssh "${SSH_OPTS[@]}" "$VM_HOST" "$KUBECTL apply -f -" <"$manifest"
+  else
+    tar -C "$manifest" -cf - . | ssh "${SSH_OPTS[@]}" "$VM_HOST" \
+      "rm -rf $remote_manifest_dir && mkdir -p $remote_manifest_dir && tar -C $remote_manifest_dir -xf - && $KUBECTL apply -f $remote_manifest_dir/"
   fi
 
-  if [ -f "$BUILD_DIR/result/manifests.json" ]; then
-    scp "${SSH_OPTS[@]}" "$BUILD_DIR/result/manifests.json" "$VM_HOST:/tmp/$APP_NAME-manifests.json"
-    ssh "${SSH_OPTS[@]}" "$VM_HOST" "$KUBECTL apply -f /tmp/$APP_NAME-manifests.json"
-  else
-    scp -r "${SSH_OPTS[@]}" "$BUILD_DIR/result/" "$VM_HOST:/tmp/$APP_NAME-manifests/"
-    ssh "${SSH_OPTS[@]}" "$VM_HOST" "$KUBECTL apply -f /tmp/$APP_NAME-manifests/"
+  if grep -q 'type\s*=\s*"static"' "$DEPLOY_NIX"; then
+    ssh "${SSH_OPTS[@]}" "$VM_HOST" \
+      "$KUBECTL rollout restart deployment/$APP_NAME -n $APP_NAME" >/dev/null 2>&1 || true
   fi
+
+  refresh_vm_welcome
+  print_vm_welcome
 
   echo ""
   echo "=== Deployment complete: $APP_NAME ==="
@@ -149,7 +264,8 @@ elif [ -n "$VM_HOST" ]; then
 else
   echo ""
   echo "=== Manifests generated (no deploy target specified) ==="
-  echo "Apply manually: kubectl apply -f $BUILD_DIR/result/manifests.json"
+  manifest="$(resolve_manifests)" || exit 1
+  echo "Apply manually: kubectl apply -f $manifest"
   trap - EXIT
   echo "$BUILD_DIR/result"
 fi
