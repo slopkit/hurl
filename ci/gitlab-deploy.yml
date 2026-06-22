@@ -43,26 +43,24 @@ variables:
 
 .deployer:setup:
   image: $DEPLOY_CI_IMAGE
-  before_script:
-    - |
-      if [ -f ./ci/setup-deploy-ci.sh ]; then
-        bash ./ci/setup-deploy-ci.sh
-      elif [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
-        project="${DEPLOYER_PROJECT_PATH:-dev-agency/deployer}"
-        ref="${DEPLOYER_REF:-main}"
-        git clone --depth 1 --branch "$ref" \
-          "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}.git" .deployer
-        bash .deployer/ci/setup-deploy-ci.sh
-      else
-        echo "ERROR: Cannot find ci/setup-deploy-ci.sh (not in deployer repo and not in GitLab CI)" >&2
-        exit 1
-      fi
 
 .deployer:deploy:
   extends: .deployer:setup
   stage: deploy
   script:
-    - "$DEPLOYER_SCRIPT" "$DEPLOY_NIX" "$DEPLOY_HOST"
+    - |
+      if [ -f ./ci/run-deploy.sh ]; then
+        bash ./ci/run-deploy.sh
+      elif [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
+        project="${DEPLOYER_PROJECT_PATH:-dev-agency/deployer}"
+        ref="${DEPLOYER_REF:-main}"
+        git clone --depth 1 --branch "$ref" \
+          "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}.git" .deployer
+        bash ./.deployer/ci/run-deploy.sh
+      else
+        echo "ERROR: Cannot find ci/run-deploy.sh (not in deployer repo and not in GitLab CI)" >&2
+        exit 1
+      fi
   rules:
     - if: $CI_PIPELINE_SOURCE == "web"
     - if: $CI_COMMIT_BRANCH

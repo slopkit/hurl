@@ -68,6 +68,7 @@ vm_pubkey_stamp() {
 }
 
 vm_needs_rebuild() {
+  [ "${FORCE_VM_REBUILD:-0}" = "1" ] && return 0
   [ ! -e "$STATE_DIR/vm-result" ] && return 0
   [ ! -f "$VM_PUBKEY_FILE" ] && return 0
   [ "$(vm_pubkey_stamp)" != "$(cat "$VM_PUBKEY_FILE")" ]
@@ -77,10 +78,6 @@ build_vm() {
   require_cmd nix
   ensure_ssh_key
 
-  if ! vm_needs_rebuild; then
-    return 0
-  fi
-
   export DEPLOYER_SSH_PUBLIC_KEY
   DEPLOYER_SSH_PUBLIC_KEY="$(cat "$SSH_KEY.pub")"
 
@@ -89,11 +86,22 @@ build_vm() {
   vm_pubkey_stamp > "$VM_PUBKEY_FILE"
 }
 
-start_vm() {
-  if vm_needs_rebuild && [ -f "$VM_PID_FILE" ] && kill -0 "$(cat "$VM_PID_FILE")" 2>/dev/null; then
-    log "SSH key changed; stopping VM for rebuild"
+ensure_vm_built() {
+  if ! vm_needs_rebuild; then
+    log "VM image up to date ($STATE_DIR/vm-result)"
+    return 0
+  fi
+
+  if [ -f "$VM_PID_FILE" ] && kill -0 "$(cat "$VM_PID_FILE")" 2>/dev/null; then
+    log "VM image outdated; stopping running VM for rebuild"
     stop_vm
   fi
+
+  build_vm
+}
+
+start_vm() {
+  [ -e "$STATE_DIR/vm-result" ] || die "VM image missing; run ensure_vm_built first"
 
   if [ -f "$VM_PID_FILE" ] && kill -0 "$(cat "$VM_PID_FILE")" 2>/dev/null; then
     log "VM already running (pid $(cat "$VM_PID_FILE"))"
@@ -102,9 +110,6 @@ start_vm() {
   fi
 
   VM_REUSED=0
-  build_vm
-
-  local vm_bin
   vm_bin="$(find "$STATE_DIR/vm-result/bin" -maxdepth 1 -name 'run-*-vm' | head -1)"
   [ -n "$vm_bin" ] || die "Could not find VM runner under $STATE_DIR/vm-result/bin"
 

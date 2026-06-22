@@ -19,6 +19,7 @@ export SSL_CERT_FILE=$(printf '%q' "${SSL_CERT_FILE:-}")
 export IN_NIX_SHELL=$(printf '%q' "${IN_NIX_SHELL:-}")
 export DEPLOY_NIX=$(printf '%q' "${DEPLOY_NIX:-apps/example/deploy.nix}")
 export KEEP_VM=$(printf '%q' "${KEEP_VM:-1}")
+export FORCE_VM_REBUILD=$(printf '%q' "${FORCE_VM_REBUILD:-0}")
 EOF
 }
 

@@ -8,6 +8,7 @@ KEEP_VM="${KEEP_VM:-1}"
 SKIP_VERIFY="${SKIP_VERIFY:-0}"
 USE_ZELLIJ="${USE_ZELLIJ:-1}"
 E2E_INTERNAL="${E2E_INTERNAL:-0}"
+FORCE_VM_REBUILD="${FORCE_VM_REBUILD:-0}"
 DEFAULT_DEPLOY_NIX="${DEPLOY_NIX:-apps/example/deploy.nix}"
 
 usage() {
@@ -15,13 +16,15 @@ usage() {
 Usage: ./test/e2e.sh [options]
 
 End-to-end test:
-  1. Build and boot a NixOS VM with k3s
-  2. Run the GitLab CI deploy job via gitlab-ci-local (podman executor; replaces gitlab-runner exec)
-  3. Verify the deployed app responds over HTTP
+  1. Build the NixOS k3s VM image when outdated (or with --rebuild-vm)
+  2. Boot the VM
+  3. Run the GitLab CI deploy job via gitlab-ci-local (podman executor)
+  4. Verify the deployed app responds over HTTP
 
 By default runs in zellij when launched from a plain terminal: e2e output on top, VM logs and k9s (in the VM) on the bottom. Falls back to inline logs inside tmux/zellij.
 
 Options:
+  --rebuild-vm      Force rebuild of the NixOS VM image before starting
   --stop-vm         Stop the VM when the test finishes (default: keep running)
   --skip-verify     Skip HTTP verification
   --no-zellij       Run in the current terminal (no split pane)
@@ -34,6 +37,7 @@ Environment:
   APP_NAME          Derived from DEPLOY_NIX when unset
   VERIFY_GREP       Substring expected in HTTP response (default: per app)
   VM_SSH_PORT       VM forwarded SSH port (default: 2222)
+  FORCE_VM_REBUILD=1  Same as --rebuild-vm
   USE_ZELLIJ=0      Same as --no-zellij
   Host ports: HTTP 18080, HTTPS 18443, Kubernetes 16443
   Local app URLs: http://<app>.127.0.0.1.nip.io:18080/ (nip.io resolves to 127.0.0.1)
@@ -44,6 +48,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --keep-vm) KEEP_VM=1 ;;
     --stop-vm) KEEP_VM=0 ;;
+    --rebuild-vm) FORCE_VM_REBUILD=1 ;;
     --skip-verify) SKIP_VERIFY=1 ;;
     --no-zellij) USE_ZELLIJ=0 ;;
     --internal) E2E_INTERNAL=1 ;;
@@ -85,8 +90,9 @@ if [ "$E2E_INTERNAL" != "1" ] && [ "$USE_ZELLIJ" = "1" ]; then
     e2e_args=()
     [ "$KEEP_VM" = "0" ] && e2e_args+=(--stop-vm)
     [ "$SKIP_VERIFY" = "1" ] && e2e_args+=(--skip-verify)
+    [ "$FORCE_VM_REBUILD" = "1" ] && e2e_args+=(--rebuild-vm)
     export DEPLOY_NIX="${DEPLOY_NIX:-$DEFAULT_DEPLOY_NIX}"
-    export KEEP_VM
+    export KEEP_VM FORCE_VM_REBUILD
     launch_e2e_zellij "$REPO_ROOT" "${e2e_args[@]}"
     exit 0
   fi
@@ -112,6 +118,9 @@ if [ "$KEEP_VM" = "1" ]; then
 else
   trap cleanup EXIT
 fi
+
+log "Checking test VM image"
+ensure_vm_built
 
 start_vm
 if [ "$DEPLOYER_E2E_ZELLIJ" != "1" ]; then
