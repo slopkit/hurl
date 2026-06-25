@@ -43,6 +43,9 @@ variables:
 
 .deployer:setup:
   image: $DEPLOY_CI_IMAGE
+  before_script:
+    - mkdir -p "${HOME}/.config/containers"
+    - printf '%s\n' '[storage]' 'driver = "vfs"' > "${HOME}/.config/containers/storage.conf"
 
 .deployer:deploy:
   extends: .deployer:setup
