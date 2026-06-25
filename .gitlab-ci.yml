@@ -10,18 +10,19 @@ variables:
 # Local e2e uses deployer-ci:local via test/run-ci-job.sh (not this registry image).
 build-ci-image:
   stage: .pre
-  image: docker:24
+  image: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/docker:24
   services:
-    - name: docker:24-dind
+    - name: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/docker:24-dind
       alias: docker
       command: ["--tls=false"]
       variables:
         DOCKER_TLS_CERTDIR: ""
   before_script:
-    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
   script:
     - |
       docker build \
+        --build-arg NIX_IMAGE="${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/nixos/nix:2.24.9" \
         -t "$CI_REGISTRY_IMAGE/deployer-ci:$CI_COMMIT_SHA" \
         -t "$CI_REGISTRY_IMAGE/deployer-ci:latest" \
         -f ci/Dockerfile .

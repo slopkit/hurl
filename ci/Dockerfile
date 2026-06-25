@@ -1,5 +1,6 @@
 # CI image for the deploy job (container executor on GitLab, gitlab-ci-local in e2e).
-FROM nixos/nix:2.24.9
+ARG NIX_IMAGE=nixos/nix:2.24.9
+FROM ${NIX_IMAGE}
 
 RUN nix-env -iA \
   nixpkgs.openssh \
