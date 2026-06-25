@@ -12,7 +12,8 @@ ensure_ci_image() {
 }
 
 needs_nested_containers() {
-  grep -q 'type\s*=\s*"dockerfile"' "$REPO_ROOT/$DEPLOY_NIX"
+  local deploy_nix="${1:-${DEPLOY_NIX:-$DEFAULT_DEPLOY_NIX}}"
+  grep -q 'type\s*=\s*"dockerfile"' "$REPO_ROOT/$deploy_nix"
 }
 
 podman_storage_mount_args() {
@@ -87,7 +88,7 @@ run_deploy_job() {
     --cleanup
   )
 
-  if needs_nested_containers; then
+  if needs_nested_containers "$DEPLOY_NIX"; then
     gcl_args+=(--privileged)
   fi
 
@@ -100,7 +101,7 @@ run_deploy_job() {
   gitlab-ci-local deploy "${gcl_args[@]}" "${podman_mount_args[@]}" "${podman_storage_args[@]}" "${ssh_mount_args[@]}"
 }
 
-DEPLOY_NIX="${DEPLOY_NIX:-$DEFAULT_DEPLOY_NIX}"
+DEPLOY_NIX="${DEPLOY_NIX:?DEPLOY_NIX must be set}"
 export DEPLOY_NIX
 
 run_deploy_job

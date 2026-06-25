@@ -10,12 +10,17 @@ SSH_KEY="${SSH_KEY:-$SSH_DIR/id_ed25519}"
 VM_SSH_PORT="${VM_SSH_PORT:-2222}"
 VM_PID_FILE="${STATE_DIR}/vm.pid"
 VM_LOG_FILE="${STATE_DIR}/vm.log"
+VM_LOG_READY_FILE="${STATE_DIR}/vm-log.ready"
 VM_LOG_TAIL_PID_FILE="${STATE_DIR}/vm-log-tail.pid"
 VM_REUSED=0
 VM_PUBKEY_FILE="${STATE_DIR}/vm-pubkey"
 VM_BUILD_RECIPE="impure-6"
 APP_NAME="${APP_NAME:-example}"
 DEFAULT_DEPLOY_NIX="apps/example/deploy.nix"
+DEFAULT_E2E_DEPLOY_NIX=(
+  apps/example/deploy.nix
+  apps/example-static/deploy.nix
+)
 DEPLOY_HOST="${DEPLOY_HOST:-deploy@127.0.0.1}"
 KUBECONFIG_PATH="${KUBECONFIG_PATH:-/etc/rancher/k3s/k3s.yaml}"
 
@@ -103,9 +108,12 @@ ensure_vm_built() {
 start_vm() {
   [ -e "$STATE_DIR/vm-result" ] || die "VM image missing; run ensure_vm_built first"
 
+  rm -f "$VM_LOG_READY_FILE"
+
   if [ -f "$VM_PID_FILE" ] && kill -0 "$(cat "$VM_PID_FILE")" 2>/dev/null; then
     log "VM already running (pid $(cat "$VM_PID_FILE"))"
     VM_REUSED=1
+    touch "$VM_LOG_READY_FILE"
     return
   fi
 
@@ -118,6 +126,7 @@ start_vm() {
   nohup setsid "$vm_bin" >>"$VM_LOG_FILE" 2>&1 &
   echo $! >"$VM_PID_FILE"
   disown -h "$!" 2>/dev/null || true
+  touch "$VM_LOG_READY_FILE"
 
   if [ "${DEPLOYER_E2E_ZELLIJ:-}" != "1" ]; then
     tail -n 0 -F "$VM_LOG_FILE" 2>/dev/null \
@@ -155,8 +164,6 @@ stop_vm_log_tail() {
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   fi
-
-  pkill -f "tail -n 0 -F ${VM_LOG_FILE}" 2>/dev/null || true
 }
 
 wait_for_ssh() {
@@ -199,6 +206,7 @@ stop_vm() {
     fi
     rm -f "$VM_PID_FILE"
   fi
+  rm -f "$VM_LOG_READY_FILE"
 }
 
 cleanup() {
@@ -217,6 +225,14 @@ resolve_app_from_deploy_nix() {
   fi
   APP_NAME="$(grep -oP 'name\s*=\s*"\K[^"]+' "$REPO_ROOT/$deploy_nix" | head -1)"
   [ -n "$APP_NAME" ] || die "Could not read app name from $deploy_nix"
+}
+
+e2e_deploy_apps() {
+  if [ -n "${DEPLOY_NIX:-}" ]; then
+    printf '%s\n' "$DEPLOY_NIX"
+    return 0
+  fi
+  printf '%s\n' "${DEFAULT_E2E_DEPLOY_NIX[@]}"
 }
 
 verify_pattern() {

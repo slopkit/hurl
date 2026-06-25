@@ -1,7 +1,10 @@
-# E2e / VM runtime state
+# E2e / VM runtime state (VM image, SSH keys, logs, zellij layout, podman storage)
 /test/state/
 /test/.state/
 /test/lib/.state/
+
+# Deployer repo clone during CI / local deploy setup
+/.deployer/
 
 # Nix build outputs
 /result
@@ -14,3 +17,4 @@
 
 # gitlab-ci-local working files
 /.gitlab-ci-local/
+/.gitlab-ci-local-variables.yml

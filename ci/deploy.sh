@@ -71,9 +71,10 @@ import_image_to_vm() {
   }
 
   if [[ "$VM_HOST" == *@* ]]; then
-    import_via "root@${VM_HOST#*@}" "k3s ctr images import -" && return 0
+    import_via "root@${VM_HOST#*@}" "k3s ctr images import -"
+  else
+    import_via "$VM_HOST" "sudo -n k3s ctr images import -"
   fi
-  import_via "$VM_HOST" "sudo -n k3s ctr images import -"
 }
 
 vm_root_host() {
@@ -126,7 +127,7 @@ print_vm_welcome() {
   mapfile -t ssh_opts < <(ssh_common_opts)
   echo ""
   echo "--- Deployed app links (VM console banner) ---"
-  ssh "${ssh_opts[@]}" "$VM_HOST" "cat /etc/issue" 2>/dev/null || true
+  ssh "${ssh_opts[@]}" "$VM_HOST" "cat /run/issue 2>/dev/null || cat /etc/issue" 2>/dev/null || true
 }
 
 IMAGE=""

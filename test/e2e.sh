@@ -9,7 +9,6 @@ SKIP_VERIFY="${SKIP_VERIFY:-0}"
 USE_ZELLIJ="${USE_ZELLIJ:-1}"
 E2E_INTERNAL="${E2E_INTERNAL:-0}"
 FORCE_VM_REBUILD="${FORCE_VM_REBUILD:-0}"
-DEFAULT_DEPLOY_NIX="${DEPLOY_NIX:-apps/example/deploy.nix}"
 
 usage() {
   cat <<'EOF'
@@ -19,9 +18,9 @@ End-to-end test:
   1. Build the NixOS k3s VM image when outdated (or with --rebuild-vm)
   2. Boot the VM
   3. Run the GitLab CI deploy job via gitlab-ci-local (podman executor)
-  4. Verify the deployed app responds over HTTP
+  4. Verify each deployed app responds over HTTP
 
-By default runs in zellij when launched from a plain terminal: e2e output on top, VM logs and k9s (in the VM) on the bottom. Falls back to inline logs inside tmux/zellij.
+By default deploys both example apps (dockerfile + static). Set DEPLOY_NIX to run one app only.
 
 Options:
   --rebuild-vm      Force rebuild of the NixOS VM image before starting
@@ -31,9 +30,11 @@ Options:
   --cleanup-only    Stop the VM and exit
   -h, --help        Show this help
 
+By default runs in zellij when launched from a plain terminal: e2e output on top, VM logs and k9s (in the VM) on the bottom. Falls back to inline logs inside tmux/zellij.
+
 Environment:
   SSH_KEY           Private key for VM access (default: test/state/ssh/id_ed25519)
-  DEPLOY_NIX        App deploy.nix path (default: apps/example/deploy.nix)
+  DEPLOY_NIX        Single app deploy.nix path (default: both example apps)
   APP_NAME          Derived from DEPLOY_NIX when unset
   VERIFY_GREP       Substring expected in HTTP response (default: per app)
   VM_SSH_PORT       VM forwarded SSH port (default: 2222)
@@ -91,20 +92,17 @@ if [ "$E2E_INTERNAL" != "1" ] && [ "$USE_ZELLIJ" = "1" ]; then
     [ "$KEEP_VM" = "0" ] && e2e_args+=(--stop-vm)
     [ "$SKIP_VERIFY" = "1" ] && e2e_args+=(--skip-verify)
     [ "$FORCE_VM_REBUILD" = "1" ] && e2e_args+=(--rebuild-vm)
-    export DEPLOY_NIX="${DEPLOY_NIX:-$DEFAULT_DEPLOY_NIX}"
     export KEEP_VM FORCE_VM_REBUILD
+    [ -n "${DEPLOY_NIX:-}" ] && export DEPLOY_NIX
     launch_e2e_zellij "$REPO_ROOT" "${e2e_args[@]}"
     exit 0
   fi
 fi
 
-export DEPLOY_NIX="${DEPLOY_NIX:-$DEFAULT_DEPLOY_NIX}"
+export DEPLOY_NIX="${DEPLOY_NIX:-}"
 
 # shellcheck source=test/lib/common.sh
 source "$TEST_DIR/lib/common.sh"
-
-resolve_app_from_deploy_nix "$DEPLOY_NIX"
-export APP_NAME
 
 export DEPLOYER_E2E_ZELLIJ="${DEPLOYER_E2E_ZELLIJ:-$([ "$USE_ZELLIJ" = "1" ] && echo 1 || echo 0)}"
 
@@ -130,12 +128,18 @@ fi
 wait_for_ssh deploy
 wait_for_k3s
 
-log "Running GitLab deploy job ($DEPLOY_NIX)"
-bash "$TEST_DIR/run-ci-job.sh"
+while IFS= read -r deploy_nix; do
+  export DEPLOY_NIX="$deploy_nix"
+  resolve_app_from_deploy_nix "$DEPLOY_NIX"
+  export APP_NAME
 
-if [ "$SKIP_VERIFY" != "1" ]; then
-  verify_deployment
-fi
+  log "Running GitLab deploy job ($DEPLOY_NIX)"
+  bash "$TEST_DIR/run-ci-job.sh"
+
+  if [ "$SKIP_VERIFY" != "1" ]; then
+    verify_deployment
+  fi
+done < <(e2e_deploy_apps)
 
 log "E2E test passed"
 

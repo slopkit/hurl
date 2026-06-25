@@ -14,7 +14,7 @@
 - Test QEMU VM port forwards: SSH 2222, HTTP 18080, HTTPS 18443, Kubernetes 16443 (`cluster/vm-test.nix`).
 - VM SSH is key-only; test key at `test/state/ssh/id_ed25519`; VM build output at `test/state/vm-result`; VM build must use `nix build --impure` so `DEPLOYER_SSH_PUBLIC_KEY` is embedded.
 - Remote `kubectl` on the VM requires `KUBECONFIG=/etc/rancher/k3s/k3s.yaml` (set in `cluster/configuration.nix` and test/deploy scripts).
-- E2e default deploys `apps/example` (dockerfile) via `gitlab-ci-local` + podman; `gitlab-runner exec` was removed in Runner 17+.
+- E2e default deploys both `apps/example` (dockerfile) and `apps/example-static` (static) via `gitlab-ci-local` + podman; set `DEPLOY_NIX` to run one app only.
 - Test runtime state lives under gitignored `test/state/` (VM build, SSH keys, logs, gitlab-ci-local artifacts).
 - devShell packages: kubectl, kubenix, gitlab-runner, gitlab-ci-local, podman, openssh, curl, jq, zellij.
 - gitlab-ci-local bind-mounts `test/state/ssh` into the CI container (gitignored, not copied into gcl volume); dockerfile deploys need nested podman (`--privileged`, storage volume).

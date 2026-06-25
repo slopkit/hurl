@@ -26,18 +26,21 @@ in {
     role = "server";
     token = token;
     extraFlags = "--write-kubeconfig-mode 644 --disable=traefik";
-  };
 
-  # Traefik is disabled above; we deploy it as a HelmChart instead
-  # so we can customize it. The HelmChart CRDs go in the manifests dir.
-
-  environment.etc = lib.mapAttrs' (name: lib.nameValuePair "rancher/k3s/server/manifests/${name}") {
-    "cert-manager.yaml".source = "${coreManifests}/cert-manager.yaml";
-    "traefik.yaml".source = "${coreManifests}/traefik.yaml";
-    "db-operator.yaml".source = "${coreManifests}/db-operator.yaml";
-    "postgresql.yaml".source = "${coreManifests}/postgresql.yaml";
-    "cluster-issuer.yaml".source = "${coreManifests}/cluster-issuer.yaml";
-    "db-instance.yaml".source = "${coreManifests}/db-instance.yaml";
+    # Traefik is disabled above; deploy custom HelmCharts via k3s auto-deploy manifests
+    # (symlinked into /var/lib/rancher/k3s/server/manifests by the NixOS k3s module).
+    manifests = {
+      "cert-manager.yaml".source = "${coreManifests}/cert-manager.yaml";
+      "db-operator.yaml".source = "${coreManifests}/db-operator.yaml";
+      "postgresql.yaml".source = "${coreManifests}/postgresql.yaml";
+      "cluster-issuer.yaml".source = "${coreManifests}/cluster-issuer.yaml";
+      "db-instance.yaml".source = "${coreManifests}/db-instance.yaml";
+      # Not traefik.yaml — k3s tries to manage that path for its bundled addon even with --disable=traefik.
+      traefik = {
+        target = "traefik-helm.yaml";
+        source = "${coreManifests}/traefik.yaml";
+      };
+    };
   };
 
   # SSH access for deployment

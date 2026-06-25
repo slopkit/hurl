@@ -6,7 +6,7 @@ let
     set -euo pipefail
 
     export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
-    issue=/etc/issue
+    issue=/run/issue
     test_mode="${lib.boolToString cfg.testMode}"
     host_http_port="${toString cfg.hostHttpPort}"
 
@@ -42,7 +42,7 @@ let
   '';
 in {
   options.deployer.welcome = {
-    enable = lib.mkEnableOption "dynamic deployed app links on the console login banner (/etc/issue)";
+    enable = lib.mkEnableOption "dynamic deployed app links on the console login banner (/run/issue)";
 
     testMode = lib.mkOption {
       type = lib.types.bool;
@@ -58,12 +58,16 @@ in {
   };
 
   config = lib.mkIf cfg.enable {
+    # agetty reads /etc/issue then /run/issue; keep the static file empty so only
+    # the dynamic banner from deployer-apps-welcome is shown on the console.
+    environment.etc."issue".text = lib.mkForce "";
+
     environment.systemPackages = [ pkgs.jq ];
 
     services.openssh.settings.PrintMotd = lib.mkDefault false;
 
     systemd.services.deployer-apps-welcome = {
-      description = "Refresh /etc/issue with deployed app URLs";
+      description = "Refresh /run/issue with deployed app URLs";
       wantedBy = [ "multi-user.target" ];
       after = [ "k3s.service" "network-online.target" ];
       wants = [ "network-online.target" ];
