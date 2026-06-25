@@ -4,6 +4,8 @@ include:
 variables:
   DEPLOY_NIX: apps/example/deploy.nix
   DEPLOY_CI_IMAGE: $CI_REGISTRY_IMAGE/deployer-ci:latest
+  DOCKER_HOST: tcp://docker:2375
+  DOCKER_TLS_CERTDIR: ""
 
 # Local e2e uses deployer-ci:local via test/run-ci-job.sh (not this registry image).
 build-ci-image:
@@ -12,9 +14,9 @@ build-ci-image:
   services:
     - name: docker:24-dind
       alias: docker
-  variables:
-    DOCKER_HOST: tcp://docker:2375
-    DOCKER_TLS_CERTDIR: ""
+      command: ["--tls=false"]
+      variables:
+        DOCKER_TLS_CERTDIR: ""
   before_script:
     - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
   script:
