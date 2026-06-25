@@ -7,5 +7,3 @@ variables:
 
 deploy:
   extends: .deployer:deploy
-  tags:
-    - deployer-test
