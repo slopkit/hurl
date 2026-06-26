@@ -22,17 +22,18 @@ build-ci-image:
   script:
     - nix build .#deployer-ci-image --print-build-logs
     - |
+      mkdir -p /etc/containers
+      printf '%s\n' '{"default":[{"type":"insecureAcceptAnything"}]}' > /etc/containers/policy.json
       nix shell nixpkgs#skopeo -c bash -euc '
         image="docker-archive:$(readlink -f result)"
         dest="$CI_REGISTRY_IMAGE/deployer-ci"
-        skopeo copy "$image" "docker://${dest}:${CI_COMMIT_SHA}" \
-          --dest-creds "${CI_REGISTRY_USER}:${CI_REGISTRY_PASSWORD}"
-        if [ "${CI_COMMIT_BRANCH:-}" = "main" ]; then
-          skopeo copy "$image" "docker://${dest}:latest" \
+        for tag in "$CI_COMMIT_SHA" latest; do
+          [ "$tag" = "latest" ] && [ "${CI_COMMIT_BRANCH:-}" != "main" ] && continue
+          skopeo copy --insecure-policy "$image" "docker://${dest}:${tag}" \
             --dest-creds "${CI_REGISTRY_USER}:${CI_REGISTRY_PASSWORD}"
-        fi
+        done
         if [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
-          skopeo copy "$image" "docker://${dest}:mr-${CI_MERGE_REQUEST_IID}" \
+          skopeo copy --insecure-policy "$image" "docker://${dest}:mr-${CI_MERGE_REQUEST_IID}" \
             --dest-creds "${CI_REGISTRY_USER}:${CI_REGISTRY_PASSWORD}"
         fi
       '
