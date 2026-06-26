@@ -32,9 +32,7 @@
     unqualified-search-registries = ["docker.io"]
   '';
 
-  environment.etc."containers/policy.json".text = builtins.toJSON {
-    default = [{ type = "insecureAcceptAnything"; }];
-  };
+  environment.etc."containers/policy.json".source = ../containers/policy.json;
 
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
 }

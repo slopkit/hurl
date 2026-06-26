@@ -21,19 +21,18 @@ build-ci-image:
   image: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/nixos/nix:2.24.9
   script:
     - nix build .#deployer-ci-image --print-build-logs
+    - install -Dm644 ci/containers/policy.json /etc/containers/policy.json
     - |
-      mkdir -p /etc/containers
-      printf '%s\n' '{"default":[{"type":"insecureAcceptAnything"}]}' > /etc/containers/policy.json
       nix shell nixpkgs#skopeo -c bash -euc '
         image="docker-archive:$(readlink -f result)"
         dest="$CI_REGISTRY_IMAGE/deployer-ci"
         for tag in "$CI_COMMIT_SHA" latest; do
           [ "$tag" = "latest" ] && [ "${CI_COMMIT_BRANCH:-}" != "main" ] && continue
-          skopeo copy --insecure-policy "$image" "docker://${dest}:${tag}" \
+          skopeo copy "$image" "docker://${dest}:${tag}" \
             --dest-creds "${CI_REGISTRY_USER}:${CI_REGISTRY_PASSWORD}"
         done
         if [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
-          skopeo copy --insecure-policy "$image" "docker://${dest}:mr-${CI_MERGE_REQUEST_IID}" \
+          skopeo copy "$image" "docker://${dest}:mr-${CI_MERGE_REQUEST_IID}" \
             --dest-creds "${CI_REGISTRY_USER}:${CI_REGISTRY_PASSWORD}"
         fi
       '
