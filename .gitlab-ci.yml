@@ -3,43 +3,48 @@ include:
 
 variables:
   DEPLOY_NIX: apps/example/deploy.nix
-  # Same-pipeline image: deploy must use the commit this job built, not :latest.
   DEPLOY_CI_IMAGE: $CI_REGISTRY_IMAGE/deployer-ci:$CI_COMMIT_SHA
   DOCKER_REGISTRY: $CI_REGISTRY_IMAGE
   DEPLOYER_ROOT_DOMAIN: techtailors.net
+  NIX_BUILDER_IMAGE: ${CI_REGISTRY}/${CI_PROJECT_NAMESPACE}/determinate-nix-image:latest
+  NIX_CI_STORE_ROOT: /mnt/nix-ci-store
 
-# Full integration test: Nix-built CI image + dockerfile app deploy (every MR and main).
 .deployer:integration-rules:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main"
 
-# Local e2e uses deployer-ci:local via test/run-ci-job.sh (not this registry image).
 build-ci-image:
   stage: .pre
-  image: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/ubuntu:24.04
+  image: $NIX_BUILDER_IMAGE
+  resource_group: nix-ci-store
+  cache:
+    key:
+      files:
+        - flake.lock
+    paths:
+      - .cache/nix/
+    policy: pull-push
   before_script:
-    - apt-get update -qq && apt-get install -y -qq curl ca-certificates skopeo
-    - |
-      curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | \
-        sh -s -- install linux --determinate --init none --no-confirm \
-          --extra-conf "sandbox = false"
-    - export PATH="/nix/var/nix/profiles/default/bin:$PATH"
-    - install -Dm644 ci/containers/policy.json /etc/containers/policy.json
+    - . ci/nix-ci-cache.sh
+    - nix_ci_setup
   script:
-    - nix build .#deployer-ci-image --print-build-logs
+    - nix_ci_build .#deployer-ci-image
+    - . ci/push-registry-image.sh
     - |
-      image="docker-archive:$(readlink -f result)"
+      archive="$(readlink -f result)"
       dest="$CI_REGISTRY_IMAGE/deployer-ci"
       for tag in "$CI_COMMIT_SHA" latest; do
         [ "$tag" = "latest" ] && [ "${CI_COMMIT_BRANCH:-}" != "main" ] && continue
-        skopeo copy "$image" "docker://${dest}:${tag}" \
-          --dest-creds "${CI_REGISTRY_USER}:${CI_REGISTRY_PASSWORD}"
+        push_registry_image "$dest" "$tag" "$archive"
       done
       if [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
-        skopeo copy "$image" "docker://${dest}:mr-${CI_MERGE_REQUEST_IID}" \
-          --dest-creds "${CI_REGISTRY_USER}:${CI_REGISTRY_PASSWORD}"
+        push_registry_image "$dest" "mr-${CI_MERGE_REQUEST_IID}" "$archive"
       fi
+  after_script:
+    - . ci/nix-ci-cache.sh
+    - nix_ci_setup
+    - nix_ci_publish "$(readlink -f result 2>/dev/null || true)"
   extends: .deployer:integration-rules
 
 deploy:

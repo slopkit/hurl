@@ -82,9 +82,6 @@ if [ "$E2E_INTERNAL" != "1" ] && [ "$USE_ZELLIJ" = "1" ]; then
     USE_ZELLIJ=0
   elif [ ! -t 1 ]; then
     USE_ZELLIJ=0
-  elif ! command -v gitlab-ci-local >/dev/null 2>&1; then
-    echo "WARNING: gitlab-ci-local not in PATH; run via nix develop -c ./test/e2e.sh" >&2
-    USE_ZELLIJ=0
   else
     # shellcheck source=test/lib/zellij-run.sh
     source "$TEST_DIR/lib/zellij-run.sh"

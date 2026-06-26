@@ -5,10 +5,9 @@
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     kubenix.url = "github:hall/kubenix";
     flake-utils.url = "github:numtide/flake-utils";
-    determinate.url = "github:DeterminateSystems/determinate";
   };
 
-  outputs = inputs@{ self, nixpkgs, kubenix, flake-utils, determinate, ... }:
+  outputs = inputs@{ self, nixpkgs, kubenix, flake-utils, ... }:
     let
       system = "x86_64-linux";
       lib = nixpkgs.lib;
@@ -35,7 +34,6 @@
 
       deployerCiNixos = nixpkgs.lib.nixosSystem {
         inherit system;
-        specialArgs = { inherit inputs; };
         modules = [ ./ci/nixos/configuration.nix ];
       };
 
@@ -43,6 +41,28 @@
         name = "deployer-ci";
         tag = "latest";
         contents = [ deployerCiNixos.config.system.build.toplevel ];
+        # containerd 2.2+ (k3s GitLab runner) rejects absolute symlinks under /etc.
+        # NixOS toplevel has etc -> /nix/store/...; passwd/group are activation-time only.
+        extraCommands = ''
+          if [ -L etc ]; then
+            storeEtc=$(readlink -f etc)
+            rm etc
+            mkdir -p etc
+            cat > etc/passwd <<'EOF'
+root:x:0:0:root:/root:/bin/bash
+nobody:x:65534:65534:Nobody:/var/empty:/sbin/nologin
+EOF
+            cat > etc/group <<'EOF'
+root:x:0:
+nobody:x:65534:
+EOF
+            for f in "$storeEtc"/*; do
+              base=$(basename "$f")
+              case "$base" in passwd|group) continue ;; esac
+              ln -s "$(realpath --relative-to="$(pwd)/etc" "$f")" "etc/$base"
+            done
+          fi
+        '';
         config = {
           Cmd = [ "${pkgs.bash}/bin/bash" ];
           WorkingDir = "/builds";
@@ -101,28 +121,6 @@
 
         inherit (kubenix) evalModules;
         appModules = ./modules;
-      };
-
-      devShells.${system}.default = let
-        pkgs = nixpkgs.legacyPackages.${system};
-        podmanRegistries = pkgs.writeText "podman-registries.conf" ''
-          unqualified-search-registries = ["docker.io"]
-        '';
-      in pkgs.mkShell {
-        packages = with pkgs; [
-          kubectl
-          kubenix.packages.${system}.default
-          gitlab-runner
-          gitlab-ci-local
-          podman
-          openssh
-          curl
-          jq
-          zellij
-        ];
-        shellHook = ''
-          export CONTAINERS_REGISTRIES_CONF="${podmanRegistries}"
-        '';
       };
     };
 }

@@ -25,9 +25,4 @@ if [ -f "$ENV_FILE" ]; then
   set +a
 fi
 
-if command -v gitlab-ci-local >/dev/null && command -v podman >/dev/null && command -v nix >/dev/null; then
-  exec ./test/e2e.sh --internal ${args:+$args}
-fi
-
-echo "==> Dev tools not in pane PATH; entering nix develop..."
-exec nix develop -c ./test/e2e.sh --internal ${args:+$args}
+exec ./test/e2e.sh --internal ${args:+$args}

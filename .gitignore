@@ -6,6 +6,9 @@
 # Deployer repo clone during CI / local deploy setup
 /.deployer/
 
+# devenv
+/.devenv/
+
 # Nix build outputs
 /result
 
