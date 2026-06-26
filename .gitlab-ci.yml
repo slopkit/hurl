@@ -7,6 +7,7 @@ variables:
   DEPLOY_CI_IMAGE: $CI_REGISTRY_IMAGE/deployer-ci:$CI_COMMIT_SHA
   DOCKER_REGISTRY: $CI_REGISTRY_IMAGE
   DEPLOYER_ROOT_DOMAIN: techtailors.net
+  NIX_CONFIG: "experimental-features = nix-command flakes"
 
 # Full integration test: Nix-built CI image + dockerfile app deploy (every MR and main).
 .deployer:integration-rules:
