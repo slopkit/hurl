@@ -5,9 +5,10 @@
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     kubenix.url = "github:hall/kubenix";
     flake-utils.url = "github:numtide/flake-utils";
+    determinate.url = "github:DeterminateSystems/determinate";
   };
 
-  outputs = { self, nixpkgs, kubenix, flake-utils, ... }:
+  outputs = inputs@{ self, nixpkgs, kubenix, flake-utils, determinate, ... }:
     let
       system = "x86_64-linux";
       lib = nixpkgs.lib;
@@ -34,6 +35,7 @@
 
       deployerCiNixos = nixpkgs.lib.nixosSystem {
         inherit system;
+        specialArgs = { inherit inputs; };
         modules = [ ./ci/nixos/configuration.nix ];
       };
 
