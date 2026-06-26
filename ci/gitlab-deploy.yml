@@ -14,11 +14,10 @@
 #     extends: .deployer:deploy
 #     tags: [your-runner-tag]
 #
-# Required CI/CD variables (Settings → CI/CD → Variables):
-#   DEPLOY_HOST              SSH target, e.g. deploy@k3s.example.com
-#   DEPLOY_SSH_KEY           File variable: private key for DEPLOY_HOST
-#     — or —
-#   DEPLOY_SSH_PRIVATE_KEY   Variable: private key contents (masked)
+# Deploy target (pick one):
+#   • In-cluster (default on omega): runner mounts k3s kubeconfig or uses pod SA token
+#   • SSH: DEPLOY_HOST + DEPLOY_SSH_KEY / DEPLOY_SSH_PRIVATE_KEY
+#   • Explicit: KUBECONFIG or DEPLOY_KUBECONFIG (file CI variable)
 #
 # Optional CI/CD variables:
 #   DEPLOY_SSH_PORT          SSH port (default: 22, or 2222 for deploy@127.0.0.1)
@@ -46,6 +45,11 @@ variables:
   before_script:
     - mkdir -p "${HOME}/.config/containers"
     - printf '%s\n' '[storage]' 'driver = "vfs"' > "${HOME}/.config/containers/storage.conf"
+    - |
+      if [ -n "${CI_REGISTRY:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ]; then
+        echo "$CI_REGISTRY_PASSWORD" | podman login -u "${CI_REGISTRY_USER:-gitlab-ci-token}" \
+          --password-stdin "$CI_REGISTRY"
+      fi
 
 .deployer:deploy:
   extends: .deployer:setup

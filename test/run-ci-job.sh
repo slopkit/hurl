@@ -8,7 +8,9 @@ source "$TEST_DIR/lib/common.sh"
 ensure_ci_image() {
   local tag="${DEPLOY_CI_IMAGE:-deployer-ci:local}"
   log "Ensuring CI job image ($tag)"
-  podman build -q -t "$tag" -f "$REPO_ROOT/ci/Dockerfile" "$REPO_ROOT"
+  nix build .#deployer-ci-image --print-build-logs
+  podman load < result
+  podman tag deployer-ci:latest "$tag"
 }
 
 needs_nested_containers() {

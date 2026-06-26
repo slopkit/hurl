@@ -182,29 +182,6 @@ fi
 DEPLOY_ROOT_DOMAIN="$(resolve_root_domain)"
 echo "  root domain: $DEPLOY_ROOT_DOMAIN"
 
-if [ -n "$IMAGE" ]; then
-  DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
-  nix build --impure --expr "
-    let
-      flake = builtins.getFlake \"${REPO_ROOT}\";
-    in flake.lib.x86_64-linux.mkDeployNixWithImage {
-      deployNix = /. + \"${DEPLOY_NIX_ABS#/}\";
-      image = \"${IMAGE}\";
-      rootDomain = \"${DEPLOY_ROOT_DOMAIN}\";
-    }
-  " -o "$BUILD_DIR/result"
-else
-  DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
-  nix build --impure --expr "
-    let
-      flake = builtins.getFlake \"${REPO_ROOT}\";
-    in flake.lib.x86_64-linux.mkDeployNixWithRootDomain {
-      deployNix = /. + \"${DEPLOY_NIX_ABS#/}\";
-      rootDomain = \"${DEPLOY_ROOT_DOMAIN}\";
-    }
-  " -o "$BUILD_DIR/result"
-fi
-
 resolve_manifests() {
   if [ -f "$BUILD_DIR/result/manifests.json" ]; then
     printf '%s' "$BUILD_DIR/result/manifests.json"
@@ -224,10 +201,55 @@ apply_manifests() {
   kubectl apply -f "$manifest"
 }
 
+ensure_registry_pull_secret() {
+  [ -n "${CI_REGISTRY:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ] || return 0
+  command -v kubectl >/dev/null 2>&1 || return 0
+
+  echo ""
+  echo "--- Ensuring registry pull secret in namespace $APP_NAME ---"
+  kubectl create namespace "$APP_NAME" --dry-run=client -o yaml | kubectl apply -f -
+  kubectl create secret docker-registry gitlab-registry \
+    --docker-server="$CI_REGISTRY" \
+    --docker-username="${CI_REGISTRY_USER:-gitlab-ci-token}" \
+    --docker-password="$CI_REGISTRY_PASSWORD" \
+    -n "$APP_NAME" --dry-run=client -o yaml | kubectl apply -f -
+}
+
+if [ -n "$IMAGE" ]; then
+  DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
+  PULL_SECRET_NIX=""
+  if [ -n "${CI_REGISTRY:-}" ]; then
+    PULL_SECRET_NIX="imagePullSecret = \"gitlab-registry\";"
+  fi
+  nix build --impure --expr "
+    let
+      flake = builtins.getFlake \"${REPO_ROOT}\";
+    in flake.lib.x86_64-linux.mkDeployNixWithImage {
+      deployNix = /. + \"${DEPLOY_NIX_ABS#/}\";
+      image = \"${IMAGE}\";
+      rootDomain = \"${DEPLOY_ROOT_DOMAIN}\";
+      ${PULL_SECRET_NIX}
+    }
+  " -o "$BUILD_DIR/result"
+else
+  DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
+  nix build --impure --expr "
+    let
+      flake = builtins.getFlake \"${REPO_ROOT}\";
+    in flake.lib.x86_64-linux.mkDeployNixWithRootDomain {
+      deployNix = /. + \"${DEPLOY_NIX_ABS#/}\";
+      rootDomain = \"${DEPLOY_ROOT_DOMAIN}\";
+    }
+  " -o "$BUILD_DIR/result"
+fi
+
 if [ -n "${KUBECONFIG:-}" ]; then
   echo ""
   echo "--- Applying manifests with local kubeconfig ---"
+  ensure_registry_pull_secret
   apply_manifests
+  echo ""
+  echo "=== Deployment complete: $APP_NAME ==="
 elif [ -n "$VM_HOST" ]; then
   ensure_static_image_on_vm
 

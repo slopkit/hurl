@@ -3,35 +3,42 @@ include:
 
 variables:
   DEPLOY_NIX: apps/example/deploy.nix
-  DEPLOY_CI_IMAGE: $CI_REGISTRY_IMAGE/deployer-ci:latest
-  DOCKER_HOST: tcp://docker:2375
-  DOCKER_TLS_CERTDIR: ""
+  # Same-pipeline image: deploy must use the commit this job built, not :latest.
+  DEPLOY_CI_IMAGE: $CI_REGISTRY_IMAGE/deployer-ci:$CI_COMMIT_SHA
+  DOCKER_REGISTRY: $CI_REGISTRY_IMAGE
+  DEPLOYER_ROOT_DOMAIN: techtailors.net
+
+# Full integration test: Nix-built CI image + dockerfile app deploy (every MR and main).
+.deployer:integration-rules:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
 
 # Local e2e uses deployer-ci:local via test/run-ci-job.sh (not this registry image).
 build-ci-image:
   stage: .pre
-  image: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/docker:24
-  services:
-    - name: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/docker:24-dind
-      alias: docker
-      command: ["--tls=false"]
-      variables:
-        DOCKER_TLS_CERTDIR: ""
-  before_script:
-    - echo "$CI_JOB_TOKEN" | docker login -u gitlab-ci-token --password-stdin "$CI_DEPENDENCY_PROXY_SERVER"
-    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  image: ${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/nixos/nix:2.24.9
   script:
+    - nix build .#deployer-ci-image --print-build-logs
     - |
-      docker build \
-        --build-arg NIX_IMAGE="${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/nixos/nix:2.24.9" \
-        -t "$CI_REGISTRY_IMAGE/deployer-ci:$CI_COMMIT_SHA" \
-        -t "$CI_REGISTRY_IMAGE/deployer-ci:latest" \
-        -f ci/Dockerfile .
-    - docker push "$CI_REGISTRY_IMAGE/deployer-ci:$CI_COMMIT_SHA"
-    - docker push "$CI_REGISTRY_IMAGE/deployer-ci:latest"
-  rules:
-    - if: $CI_COMMIT_BRANCH
+      nix shell nixpkgs#skopeo -c bash -euc '
+        image="docker-archive:$(readlink -f result)"
+        dest="$CI_REGISTRY_IMAGE/deployer-ci"
+        skopeo copy "$image" "docker://${dest}:${CI_COMMIT_SHA}" \
+          --dest-creds "${CI_REGISTRY_USER}:${CI_REGISTRY_PASSWORD}"
+        if [ "${CI_COMMIT_BRANCH:-}" = "main" ]; then
+          skopeo copy "$image" "docker://${dest}:latest" \
+            --dest-creds "${CI_REGISTRY_USER}:${CI_REGISTRY_PASSWORD}"
+        fi
+        if [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
+          skopeo copy "$image" "docker://${dest}:mr-${CI_MERGE_REQUEST_IID}" \
+            --dest-creds "${CI_REGISTRY_USER}:${CI_REGISTRY_PASSWORD}"
+        fi
+      '
+  extends: .deployer:integration-rules
 
 deploy:
-  extends: .deployer:deploy
+  extends:
+    - .deployer:deploy
+    - .deployer:integration-rules
   needs: [build-ci-image]

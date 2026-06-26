@@ -29,28 +29,49 @@
         example = mkAppPackage { deployNix = ./apps/example/deploy.nix; };
         example-static = mkAppPackage { deployNix = ./apps/example-static/deploy.nix; };
       };
+
+      pkgs = nixpkgs.legacyPackages.${system};
+
+      deployerCiNixos = nixpkgs.lib.nixosSystem {
+        inherit system;
+        modules = [ ./ci/nixos/configuration.nix ];
+      };
+
+      deployerCiImage = pkgs.dockerTools.buildLayeredImage {
+        name = "deployer-ci";
+        tag = "latest";
+        contents = [ deployerCiNixos.config.system.build.toplevel ];
+        config = {
+          Cmd = [ "${pkgs.bash}/bin/bash" ];
+          WorkingDir = "/builds";
+        };
+      };
     in {
       packages.${system} = appPackages // {
         default = appPackages.example;
         vm = self.nixosConfigurations.webagency-vm.config.system.build.vm;
+        deployer-ci-image = deployerCiImage;
       };
 
-      nixosConfigurations.webagency-vm = nixpkgs.lib.nixosSystem {
-        inherit system;
-        specialArgs = {
-          sshPublicKey = builtins.getEnv "DEPLOYER_SSH_PUBLIC_KEY";
+      nixosConfigurations = {
+        webagency-vm = nixpkgs.lib.nixosSystem {
+          inherit system;
+          specialArgs = {
+            sshPublicKey = builtins.getEnv "DEPLOYER_SSH_PUBLIC_KEY";
+          };
+          modules = [
+            ./cluster/configuration.nix
+            ./cluster/vm-test.nix
+          ];
         };
-        modules = [
-          ./cluster/configuration.nix
-          ./cluster/vm-test.nix
-        ];
+        deployer-ci = deployerCiNixos;
       };
 
       lib.${system} = {
         inherit mkAppEval mkAppPackage;
         mkDeployNix = deployNix: mkAppPackage { inherit deployNix; };
 
-        mkDeployNixWithImage = { deployNix, image, rootDomain ? null }:
+        mkDeployNixWithImage = { deployNix, image, rootDomain ? null, imagePullSecret ? null }:
           mkAppPackage {
             inherit deployNix;
             extraModules = [
@@ -59,6 +80,12 @@
               })
             ] ++ lib.optionals (rootDomain != null) [
               (_: { app.rootDomain = rootDomain; })
+            ] ++ lib.optionals (imagePullSecret != null) [
+              (cfg: {
+                kubernetes.resources.deployments.${cfg.app.name}.spec.template.spec.imagePullSecrets = [
+                  { name = imagePullSecret; }
+                ];
+              })
             ];
           };
 

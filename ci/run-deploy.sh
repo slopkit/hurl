@@ -27,4 +27,8 @@ resolve_ci_dir() {
 ci_dir="$(resolve_ci_dir)"
 # shellcheck source=/dev/null
 . "$ci_dir/setup-deploy-ci.sh"
-exec "$DEPLOYER_SCRIPT" "$DEPLOY_NIX" "$DEPLOY_HOST"
+if [ -n "${KUBECONFIG:-}" ]; then
+  exec "$DEPLOYER_SCRIPT" "$DEPLOY_NIX"
+else
+  exec "$DEPLOYER_SCRIPT" "$DEPLOY_NIX" "${DEPLOY_HOST:-}"
+fi
