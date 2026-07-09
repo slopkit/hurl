@@ -16,7 +16,9 @@ variables:
 
 build-ci-image:
   stage: .pre
-  image: $NIX_BUILDER_IMAGE
+  image:
+    name: $NIX_BUILDER_IMAGE
+    pull_policy: always
   resource_group: nix-ci-store
   # Nix store + flake tarballs: PVC (/mnt/nix-ci-store) and substituters — not GitLab cache
   # (object-storage cache backend returns SignatureDoesNotMatch on pull).
