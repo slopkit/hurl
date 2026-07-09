@@ -18,13 +18,8 @@ build-ci-image:
   stage: .pre
   image: $NIX_BUILDER_IMAGE
   resource_group: nix-ci-store
-  cache:
-    key:
-      files:
-        - flake.lock
-    paths:
-      - .cache/nix/
-    policy: pull-push
+  # Nix store + flake tarballs: PVC (/mnt/nix-ci-store) and substituters — not GitLab cache
+  # (object-storage cache backend returns SignatureDoesNotMatch on pull).
   before_script:
     - . ci/nix-ci-cache.sh
     - nix_ci_setup
