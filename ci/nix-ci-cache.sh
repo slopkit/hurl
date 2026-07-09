@@ -10,6 +10,8 @@ nix_ci_store_flag() {
 nix_ci_setup() {
   export NIX_CONFIG="${NIX_CONFIG:-}
 experimental-features = nix-command flakes
+sandbox = false
+build-users-group =
 substituters = https://cache.nixos.org https://install.determinate.systems${NIX_CI_CACHE_S3:+ ${NIX_CI_CACHE_S3}}
 trusted-public-keys = cache.nixos.org-1:6NCHdD59Z1n63HJi2vW8H+Hxd/wHL9Kiz/EwoPqy1/k= cache.flakehub.com-3:hJuILl5sVK4iKm86JzgdXW12Y2Hwd5G07qKtHTOcDCM=${NIX_CI_CACHE_PUBLIC_KEY:+ ${NIX_CI_CACHE_PUBLIC_KEY}}
 ${NIX_CI_EXTRA_CONFIG:-}"
