@@ -11,6 +11,7 @@
 
 # Nix build outputs
 /result
+/result-*
 
 # QEMU disk images
 *.qcow2
