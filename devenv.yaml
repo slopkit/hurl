@@ -1,6 +1,6 @@
 inputs:
   nixpkgs:
-    url: github:nixos/nixpkgs/nixos-unstable
+    url: github:nixos/nixpkgs/nixos-26.05
   devenv:
     url: github:cachix/devenv
   kubenix:

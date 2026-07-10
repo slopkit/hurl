@@ -2,7 +2,7 @@
   description = "Web Agency — deploy small web apps with Nix + k3s";
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
     kubenix.url = "github:hall/kubenix";
     flake-utils.url = "github:numtide/flake-utils";
   };
