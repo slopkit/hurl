@@ -32,10 +32,23 @@ nix_ci_store_flag() {
   fi
 }
 
+# Expose the chroot PVC store at /nix/store so result symlinks and tools resolve.
+nix_ci_link_store() {
+  local root="${NIX_CI_STORE_ROOT:-}"
+  [ -n "$root" ] || return 0
+  mkdir -p "${root}/nix/store" /nix
+  if [ -e /nix/store ] && [ ! -L /nix/store ]; then
+    echo "ERROR: /nix/store exists and is not a symlink" >&2
+    return 1
+  fi
+  ln -sfn "${root}/nix/store" /nix/store
+}
+
 nix_ci_setup() {
   nix_ci_write_conf "${HOME}/.config/nix"
   unset NIX_CONFIG
   mkdir -p "${HOME}/.cache/nix"
+  nix_ci_link_store
 }
 
 nix_ci_verify_substituters() {
@@ -80,31 +93,4 @@ nix_ci() {
 
 nix_ci_build() {
   nix_ci build "$@" --accept-flake-config --print-build-logs
-}
-
-# Resolve a nix build result symlink to a filesystem path.
-# Chroot PVC stores keep logical /nix/store paths under ${NIX_CI_STORE_ROOT}/nix/store.
-nix_ci_result_path() {
-  local ref="${1:-result}"
-  local root="${NIX_CI_STORE_ROOT:-}"
-  local store_path physical
-
-  store_path="$(readlink "$ref")" || return 1
-  case "$store_path" in
-    /nix/store/*)
-      if [ -n "$root" ]; then
-        physical="${root}/nix${store_path}"
-        if [ -e "$physical" ]; then
-          printf '%s' "$physical"
-          return 0
-        fi
-      fi
-      if [ -e "$store_path" ]; then
-        printf '%s' "$store_path"
-        return 0
-      fi
-      ;;
-  esac
-
-  readlink -f "$ref"
 }
