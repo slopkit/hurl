@@ -56,7 +56,7 @@ nix_ci_verify_substituters() {
     case "$line" in
       substituters*|extra-trusted-public-keys*|trusted-public-keys*) printf '%s\n' "$line" ;;
     esac
-  done < <(nix show-config 2>/dev/null)
+  done < <(nix_ci show-config 2>/dev/null)
 }
 
 nix_ci_option_args() {
@@ -84,4 +84,29 @@ nix_ci_build() {
   local root="${NIX_CI_STORE_ROOT:?/mnt/nix-ci-store}"
   rm -f "${root}/result"
   nix_ci build --out-link "${root}/result" "$@" --accept-flake-config --print-build-logs
+  export NIX_CI_ARTIFACT="$(nix_ci_result_path)"
+}
+
+# Out-links on the PVC point at logical /nix/store paths; artifacts live under ${root}/nix/store.
+nix_ci_result_path() {
+  local link="${1:-${NIX_CI_RESULT:?}}"
+  local root="${NIX_CI_STORE_ROOT:?}"
+  local store_path physical
+
+  store_path="$(readlink "$link")" || return 1
+  case "$store_path" in
+    /nix/store/*)
+      physical="${root}/nix${store_path}"
+      if [ -e "$physical" ]; then
+        printf '%s' "$physical"
+        return 0
+      fi
+      ;;
+  esac
+  if [ -e "$store_path" ]; then
+    printf '%s' "$store_path"
+    return 0
+  fi
+  echo "ERROR: cannot resolve build output $link ($store_path)" >&2
+  return 1
 }
