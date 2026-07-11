@@ -29,7 +29,7 @@ nix_ci_verify_substituters() {
   echo "Checking binary cache connectivity..."
   local url
   for url in ${NIX_CI_SUBSTITUTERS}; do
-    if curl --fail --silent --head --max-time 15 "$url/nix-cache-info" >/dev/null; then
+    if nix store ping --store "$url" >/dev/null 2>&1; then
       echo "  OK  $url"
     else
       echo "  FAIL $url" >&2
