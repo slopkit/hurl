@@ -13,7 +13,7 @@ sandbox = false
 build-users-group =
 substitute = true
 substituters = ${NIX_CI_SUBSTITUTERS}
-trusted-public-keys = ${NIX_CI_TRUSTED_PUBLIC_KEYS}
+extra-trusted-public-keys = ${NIX_CI_TRUSTED_PUBLIC_KEYS}
 EOF
   if [ -n "${NIX_CI_EXTRA_CONFIG:-}" ]; then
     printf '%s\n' "$NIX_CI_EXTRA_CONFIG" >> "${conf_dir}/nix.conf"
@@ -52,7 +52,7 @@ nix_ci_verify_substituters() {
   echo "Effective Nix config:"
   while IFS= read -r line; do
     case "$line" in
-      substituters*|trusted-public-keys*) printf '%s\n' "$line" ;;
+      substituters*|extra-trusted-public-keys*|trusted-public-keys*) printf '%s\n' "$line" ;;
     esac
   done < <(nix show-config 2>/dev/null)
 }
@@ -62,7 +62,7 @@ nix_ci_option_args() {
   printf '%s\0' \
     --option substitute true \
     --option substituters "$NIX_CI_SUBSTITUTERS" \
-    --option trusted-public-keys "$NIX_CI_TRUSTED_PUBLIC_KEYS"
+    --option extra-trusted-public-keys "$NIX_CI_TRUSTED_PUBLIC_KEYS"
 }
 
 nix_ci() {
