@@ -32,42 +32,7 @@
 
       pkgs = nixpkgs.legacyPackages.${system};
 
-      deployerCiNixos = nixpkgs.lib.nixosSystem {
-        inherit system;
-        modules = [ ./ci/nixos/configuration.nix ];
-      };
-
-      deployerCiImage = pkgs.dockerTools.buildLayeredImage {
-        name = "deployer-ci";
-        tag = "latest";
-        contents = [ deployerCiNixos.config.system.build.toplevel ];
-        # containerd 2.2+ (k3s GitLab runner) rejects absolute symlinks under /etc.
-        # NixOS toplevel has etc -> /nix/store/...; passwd/group are activation-time only.
-        extraCommands = ''
-          if [ -L etc ]; then
-            storeEtc=$(readlink -f etc)
-            rm etc
-            mkdir -p etc
-            cat > etc/passwd <<'EOF'
-root:x:0:0:root:/root:/bin/bash
-nobody:x:65534:65534:Nobody:/var/empty:/sbin/nologin
-EOF
-            cat > etc/group <<'EOF'
-root:x:0:
-nobody:x:65534:
-EOF
-            for f in "$storeEtc"/*; do
-              base=$(basename "$f")
-              case "$base" in passwd|group) continue ;; esac
-              ln -s "$(realpath --relative-to="$(pwd)/etc" "$f")" "etc/$base"
-            done
-          fi
-        '';
-        config = {
-          Cmd = [ "${pkgs.bash}/bin/bash" ];
-          WorkingDir = "/builds";
-        };
-      };
+      deployerCiImage = import ./ci/deployer-ci-image.nix { inherit pkgs; };
     in {
       packages.${system} = appPackages // {
         default = appPackages.example;
@@ -86,7 +51,6 @@ EOF
             ./cluster/vm-test.nix
           ];
         };
-        deployer-ci = deployerCiNixos;
       };
 
       lib.${system} = {

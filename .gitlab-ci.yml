@@ -20,8 +20,7 @@ build-ci-image:
     name: $NIX_BUILDER_IMAGE
     pull_policy: always
   resource_group: nix-ci-store
-  # Nix store + flake tarballs: PVC (/mnt/nix-ci-store) and substituters — not GitLab cache
-  # (object-storage cache backend returns SignatureDoesNotMatch on pull).
+  # Nix store: PVC (/mnt/nix-ci-store) and substituters (cache.nixos.org, install.determinate.systems)
   before_script:
     - . ci/nix-ci-cache.sh
     - nix_ci_setup
@@ -38,10 +37,6 @@ build-ci-image:
       if [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
         push_registry_image "$dest" "mr-${CI_MERGE_REQUEST_IID}" "$archive"
       fi
-  after_script:
-    - . ci/nix-ci-cache.sh
-    - nix_ci_setup
-    - nix_ci_publish "$(readlink -f result 2>/dev/null || true)"
   extends: .deployer:integration-rules
 
 deploy:
