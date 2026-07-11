@@ -18,7 +18,11 @@ push_server_vm_image() {
   local tag="$2"
   local image_file name
 
-  image_file="$(find "$result_dir" -name '*.qcow2' -print -quit)"
+  shopt -s nullglob
+  for image_file in "$result_dir"/*.qcow2 "$result_dir"/*/*.qcow2; do
+    break
+  done
+  shopt -u nullglob
   [ -n "$image_file" ] || {
     echo "ERROR: no .qcow2 file under $result_dir" >&2
     return 1
