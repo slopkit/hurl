@@ -58,7 +58,8 @@ nix_ci_verify_substituters() {
 }
 
 nix_ci_option_args() {
-  printf '%s\n' \
+  # Emit NUL-delimited args; caller must use: mapfile -d '' -t _opts < <(nix_ci_option_args)
+  printf '%s\0' \
     --option substitute true \
     --option substituters "$NIX_CI_SUBSTITUTERS" \
     --option trusted-public-keys "$NIX_CI_TRUSTED_PUBLIC_KEYS"
@@ -66,9 +67,15 @@ nix_ci_option_args() {
 
 nix_ci() {
   local store
+  local -a opts
   store="$(nix_ci_store_flag)" || true
-  # shellcheck disable=SC2086
-  nix ${store:+$store} "$@" $(nix_ci_option_args)
+  mapfile -d '' -t opts < <(nix_ci_option_args)
+  if [ -n "$store" ]; then
+    # shellcheck disable=SC2086
+    nix ${store:+$store} "$@" "${opts[@]}"
+  else
+    nix "$@" "${opts[@]}"
+  fi
 }
 
 nix_ci_build() {
