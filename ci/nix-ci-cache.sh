@@ -65,7 +65,11 @@ nix_ci_verify_substituters() {
     fi
   done
   echo "Effective Nix config:"
-  nix show-config 2>/dev/null | sed -n '/^substituters /p;/^trusted-public-keys /p'
+  while IFS= read -r line; do
+    case "$line" in
+      substituters*|trusted-public-keys*) printf '%s\n' "$line" ;;
+    esac
+  done < <(nix show-config 2>/dev/null)
 }
 
 nix_ci_option_args() {
