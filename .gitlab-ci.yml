@@ -23,6 +23,7 @@ variables:
   before_script:
     - . ci/nix-ci-cache.sh
     - nix_ci_setup
+    - nix_ci_verify_substituters
 
 # Deployer container: podman image used by deploy jobs to push apps to a server.
 build-deployer-image:

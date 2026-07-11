@@ -21,4 +21,4 @@
 - Set `CONTAINER_PLATFORM=linux/amd64` (default in deploy scripts) to avoid nginx/docker exec format errors on the x86_64 VM.
 - Deployer image (podman): `.#deployer-image` → `$CI_REGISTRY_IMAGE/deployer`; lightweight container with nix/podman/kubectl/git/openssh; deploy jobs use it to push apps to a running server via `ci/deploy.sh`.
 - Server VM image (cloud): `.#server-vm-image` → GitLab generic package `server-vm` (`server-vm.qcow2`); bootable k3s host from `cluster/configuration.nix` + cloud-init; independent of deployer image.
-- CI Nix cache: PVC chroot store at `/mnt/nix-ci-store` (`ci/nix-ci-cache.sh`); substituters cache.nixos.org + install.determinate.systems.
+- CI Nix cache: PVC chroot store at `/mnt/nix-ci-store` (`ci/nix-ci-cache.sh`); logical store must stay `/nix/store` for substituters; substituters cache.nixos.org + install.determinate.systems.
