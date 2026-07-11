@@ -81,3 +81,30 @@ nix_ci() {
 nix_ci_build() {
   nix_ci build "$@" --accept-flake-config --print-build-logs
 }
+
+# Resolve a nix build result symlink to a filesystem path.
+# Chroot PVC stores keep logical /nix/store paths under ${NIX_CI_STORE_ROOT}/nix/store.
+nix_ci_result_path() {
+  local ref="${1:-result}"
+  local root="${NIX_CI_STORE_ROOT:-}"
+  local store_path physical
+
+  store_path="$(readlink "$ref")" || return 1
+  case "$store_path" in
+    /nix/store/*)
+      if [ -n "$root" ]; then
+        physical="${root}/nix${store_path}"
+        if [ -e "$physical" ]; then
+          printf '%s' "$physical"
+          return 0
+        fi
+      fi
+      if [ -e "$store_path" ]; then
+        printf '%s' "$store_path"
+        return 0
+      fi
+      ;;
+  esac
+
+  readlink -f "$ref"
+}

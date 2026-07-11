@@ -37,7 +37,7 @@ build-deployer-image:
     - nix_ci_build .#deployer-image
     - . ci/push-registry-image.sh
     - |
-      archive="$(readlink -f result)"
+      archive="$(nix_ci_result_path result)"
       dest="$CI_REGISTRY_IMAGE/deployer"
       for tag in "$CI_COMMIT_SHA" latest; do
         [ "$tag" = "latest" ] && [ "${CI_COMMIT_BRANCH:-}" != "main" ] && continue
@@ -63,12 +63,12 @@ build-server-vm-image:
       fi
     - . ci/push-server-vm-image.sh
     - |
-      push_server_vm_image "$(readlink -f result)" "$CI_COMMIT_SHA"
+      push_server_vm_image "$(nix_ci_result_path result)" "$CI_COMMIT_SHA"
       if [ "${CI_COMMIT_BRANCH:-}" = "main" ]; then
-        push_server_vm_image "$(readlink -f result)" "latest"
+        push_server_vm_image "$(nix_ci_result_path result)" "latest"
       fi
       if [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
-        push_server_vm_image "$(readlink -f result)" "mr-${CI_MERGE_REQUEST_IID}"
+        push_server_vm_image "$(nix_ci_result_path result)" "mr-${CI_MERGE_REQUEST_IID}"
       fi
 
 deploy:
