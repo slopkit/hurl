@@ -32,23 +32,12 @@ nix_ci_store_flag() {
   fi
 }
 
-# Expose the chroot PVC store at /nix/store so result symlinks and tools resolve.
-nix_ci_link_store() {
-  local root="${NIX_CI_STORE_ROOT:-}"
-  [ -n "$root" ] || return 0
-  mkdir -p "${root}/nix/store" /nix
-  if [ -e /nix/store ] && [ ! -L /nix/store ]; then
-    echo "ERROR: /nix/store exists and is not a symlink" >&2
-    return 1
-  fi
-  ln -sfn "${root}/nix/store" /nix/store
-}
-
 nix_ci_setup() {
   nix_ci_write_conf "${HOME}/.config/nix"
   unset NIX_CONFIG
   mkdir -p "${HOME}/.cache/nix"
-  nix_ci_link_store
+  mkdir -p "${NIX_CI_STORE_ROOT:?/mnt/nix-ci-store}"
+  export NIX_CI_RESULT="${NIX_CI_STORE_ROOT}/result"
 }
 
 nix_ci_verify_substituters() {
@@ -92,5 +81,7 @@ nix_ci() {
 }
 
 nix_ci_build() {
-  nix_ci build "$@" --accept-flake-config --print-build-logs
+  local root="${NIX_CI_STORE_ROOT:?/mnt/nix-ci-store}"
+  rm -f "${root}/result"
+  nix_ci build --out-link "${root}/result" "$@" --accept-flake-config --print-build-logs
 }
