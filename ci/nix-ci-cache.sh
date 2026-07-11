@@ -82,31 +82,61 @@ nix_ci() {
 
 nix_ci_build() {
   local root="${NIX_CI_STORE_ROOT:?/mnt/nix-ci-store}"
-  rm -f "${root}/result"
+  rm -f "${root}/result" "${root}/artifact"
   nix_ci build --out-link "${root}/result" "$@" --accept-flake-config --print-build-logs
-  export NIX_CI_ARTIFACT="$(nix_ci_result_path)"
+  nix_ci_materialize_artifact || return 1
 }
 
-# Out-links on the PVC point at logical /nix/store paths; artifacts live under ${root}/nix/store.
+# Out-links on the PVC point at logical /nix/store paths.
 nix_ci_result_path() {
   local link="${1:-${NIX_CI_RESULT:?}}"
   local root="${NIX_CI_STORE_ROOT:?}"
-  local store_path physical
+  local store_path base physical
 
   store_path="$(readlink "$link")" || return 1
   case "$store_path" in
-    /nix/store/*)
-      physical="${root}/nix${store_path}"
-      if [ -e "$physical" ]; then
-        printf '%s' "$physical"
-        return 0
-      fi
+    /nix/store/*) base="${store_path#/nix/store/}" ;;
+    *)
+      echo "ERROR: unexpected store path $store_path" >&2
+      return 1
       ;;
   esac
+
+  for physical in \
+    "${root}/nix/store/${base}" \
+    "${root}/store/${base}"; do
+    if [ -e "$physical" ]; then
+      printf '%s' "$physical"
+      return 0
+    fi
+  done
+
   if [ -e "$store_path" ]; then
     printf '%s' "$store_path"
     return 0
   fi
+
   echo "ERROR: cannot resolve build output $link ($store_path)" >&2
   return 1
+}
+
+# Copy or link the store output to ${NIX_CI_STORE_ROOT}/artifact for push scripts.
+nix_ci_materialize_artifact() {
+  local root="${NIX_CI_STORE_ROOT:?}"
+  local artifact="${root}/artifact"
+  local physical
+
+  rm -f "$artifact"
+  if ! physical="$(nix_ci_result_path)"; then
+    return 1
+  fi
+  if [ -f "$physical" ]; then
+    cp -f "$physical" "$artifact"
+  elif [ -d "$physical" ]; then
+    ln -sfn "$physical" "$artifact"
+  else
+    echo "ERROR: build output is not a file or directory: $physical" >&2
+    return 1
+  fi
+  export NIX_CI_ARTIFACT="$artifact"
 }
