@@ -83,8 +83,15 @@ nix_ci() {
 nix_ci_build() {
   local root="${NIX_CI_STORE_ROOT:?/mnt/nix-ci-store}"
   rm -f "${root}/result" "${root}/artifact"
-  nix_ci build --out-link "${root}/result" "$@" --accept-flake-config --print-build-logs
+  echo "==> nix build --out-link ${root}/result $*"
+  nix_ci build --out-link "${root}/result" "$@" --accept-flake-config --print-build-logs -L
+  echo "==> nix build finished: $(readlink "${root}/result")"
   nix_ci_materialize_artifact || return 1
+  if [ -f "${NIX_CI_ARTIFACT}" ]; then
+    echo "==> artifact ready: ${NIX_CI_ARTIFACT} ($(wc -c <"${NIX_CI_ARTIFACT}" | tr -d ' ') bytes)"
+  else
+    echo "==> artifact ready: ${NIX_CI_ARTIFACT} (directory)"
+  fi
 }
 
 # Out-links on the PVC point at logical /nix/store paths.

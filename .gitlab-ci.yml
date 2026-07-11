@@ -35,6 +35,7 @@ build-deployer-image:
     - nix_ci_build .#deployer-image
     - . ci/push-registry-image.sh
     - |
+      echo "==> registry push tags for ${NIX_CI_ARTIFACT}"
       archive="${NIX_CI_ARTIFACT}"
       dest="$CI_REGISTRY_IMAGE/deployer"
       for tag in "$CI_COMMIT_SHA" latest; do
