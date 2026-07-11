@@ -6,6 +6,7 @@
 - Test VM must forward HTTP, HTTPS, and Kubernetes ports; use alternate host ports when defaults conflict rather than dropping forwards.
 - e2e and deploy scripts should default to SSH key auth via `test/state/ssh/id_ed25519`, not passwords.
 - VM should stay running after e2e by default (`KEEP_VM=1`); use `--stop-vm` or `--cleanup-only` to tear down.
+- Before pushing CI fixes or re-running pipelines, cancel all running remote GitLab CI pipelines/jobs on the project first (avoids overlapping builds on shared `nix-ci-store` PVC).
 
 ## Learned Workspace Facts
 
