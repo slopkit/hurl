@@ -3,7 +3,8 @@ include:
 
 variables:
   DEPLOY_NIX: apps/example/deploy.nix
-  DEPLOY_CI_IMAGE: $CI_REGISTRY_IMAGE/deployer-ci:$CI_COMMIT_SHA
+  DEPLOYER_IMAGE: $CI_REGISTRY_IMAGE/deployer:$CI_COMMIT_SHA
+  DEPLOY_CI_IMAGE: $DEPLOYER_IMAGE
   DOCKER_REGISTRY: $CI_REGISTRY_IMAGE
   DEPLOYER_ROOT_DOMAIN: techtailors.net
   NIX_BUILDER_IMAGE: ${CI_REGISTRY}/${CI_PROJECT_NAMESPACE}/determinate-nix-image:latest
@@ -14,22 +15,27 @@ variables:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main"
 
-build-ci-image:
-  stage: .pre
+.deployer:nix-build:
   image:
     name: $NIX_BUILDER_IMAGE
     pull_policy: always
   resource_group: nix-ci-store
-  # Nix store: PVC (/mnt/nix-ci-store) and substituters (cache.nixos.org, install.determinate.systems)
   before_script:
     - . ci/nix-ci-cache.sh
     - nix_ci_setup
+
+# Deployer container: podman image used by deploy jobs to push apps to a server.
+build-deployer-image:
+  stage: .pre
+  extends:
+    - .deployer:nix-build
+    - .deployer:integration-rules
   script:
-    - nix_ci_build .#deployer-ci-image
+    - nix_ci_build .#deployer-image
     - . ci/push-registry-image.sh
     - |
       archive="$(readlink -f result)"
-      dest="$CI_REGISTRY_IMAGE/deployer-ci"
+      dest="$CI_REGISTRY_IMAGE/deployer"
       for tag in "$CI_COMMIT_SHA" latest; do
         [ "$tag" = "latest" ] && [ "${CI_COMMIT_BRANCH:-}" != "main" ] && continue
         push_registry_image "$dest" "$tag" "$archive"
@@ -37,10 +43,33 @@ build-ci-image:
       if [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
         push_registry_image "$dest" "mr-${CI_MERGE_REQUEST_IID}" "$archive"
       fi
-  extends: .deployer:integration-rules
+
+# Server VM disk image: bootable k3s host for cloud providers.
+build-server-vm-image:
+  stage: .pre
+  extends:
+    - .deployer:nix-build
+    - .deployer:integration-rules
+  script:
+    - |
+      if [ -n "${DEPLOYER_SSH_PUBLIC_KEY:-}" ]; then
+        export DEPLOYER_SSH_PUBLIC_KEY
+        nix_ci_build --impure .#server-vm-image
+      else
+        nix_ci_build .#server-vm-image
+      fi
+    - . ci/push-server-vm-image.sh
+    - |
+      push_server_vm_image "$(readlink -f result)" "$CI_COMMIT_SHA"
+      if [ "${CI_COMMIT_BRANCH:-}" = "main" ]; then
+        push_server_vm_image "$(readlink -f result)" "latest"
+      fi
+      if [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
+        push_server_vm_image "$(readlink -f result)" "mr-${CI_MERGE_REQUEST_IID}"
+      fi
 
 deploy:
   extends:
     - .deployer:deploy
     - .deployer:integration-rules
-  needs: [build-ci-image]
+  needs: [build-deployer-image]

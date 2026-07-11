@@ -23,7 +23,8 @@
 #   DEPLOY_SSH_PORT          SSH port (default: 22, or 2222 for deploy@127.0.0.1)
 #   DEPLOYER_ROOT_DOMAIN     Ingress root domain (default: apps.example.com)
 #   DOCKER_REGISTRY          Image registry for dockerfile apps
-#   DEPLOY_CI_IMAGE          Job container image (must include nix, podman, openssh)
+#   DEPLOYER_IMAGE         Deployer container image (nix, podman, kubectl, openssh)
+#   DEPLOY_CI_IMAGE        Alias for DEPLOYER_IMAGE (backward compat)
 #   DEPLOYER_PROJECT_PATH    deployer repo path (default: dev-agency/deployer)
 #   DEPLOYER_REF             deployer git ref (default: main)
 #   DEPLOYER_CLONE_URL       Full git URL when CI_JOB_TOKEN cannot clone deployer
@@ -41,7 +42,7 @@ variables:
   DEPLOYER_REF: main
 
 .deployer:setup:
-  image: $DEPLOY_CI_IMAGE
+  image: ${DEPLOYER_IMAGE:-$DEPLOY_CI_IMAGE}
   before_script:
     - mkdir -p "${HOME}/.config/containers"
     - printf '%s\n' '[storage]' 'driver = "vfs"' > "${HOME}/.config/containers/storage.conf"

@@ -6,11 +6,11 @@ TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$TEST_DIR/lib/common.sh"
 
 ensure_ci_image() {
-  local tag="${DEPLOY_CI_IMAGE:-deployer-ci:local}"
-  log "Ensuring CI job image ($tag)"
-  nix build .#deployer-ci-image --print-build-logs
+  local tag="${DEPLOYER_IMAGE:-${DEPLOY_CI_IMAGE:-deployer:local}}"
+  log "Ensuring deployer image ($tag)"
+  nix build .#deployer-image --print-build-logs
   podman load < result
-  podman tag deployer-ci:latest "$tag"
+  podman tag deployer:latest "$tag"
 }
 
 needs_nested_containers() {
@@ -81,7 +81,8 @@ run_deploy_job() {
     --variable "DEPLOY_SSH_PORT=${DEPLOY_SSH_PORT}"
     --variable "SSH_KEY=${SSH_KEY}"
     --variable "DEPLOY_NIX=${DEPLOY_NIX}"
-    --variable "DEPLOY_CI_IMAGE=${DEPLOY_CI_IMAGE:-deployer-ci:local}"
+    --variable "DEPLOYER_IMAGE=${DEPLOYER_IMAGE:-${DEPLOY_CI_IMAGE:-deployer:local}}"
+    --variable "DEPLOY_CI_IMAGE=${DEPLOYER_IMAGE:-${DEPLOY_CI_IMAGE:-deployer:local}}"
     --variable "CONTAINER_RUNTIME=podman"
     --variable "CONTAINER_PLATFORM=${CONTAINER_PLATFORM:-linux/amd64}"
     --variable "CI_PIPELINE_SOURCE=web"

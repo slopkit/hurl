@@ -27,15 +27,28 @@ in
     exec ./test/e2e.sh "$@"
   '';
 
-  scripts.build-ci-image.exec = ''
-    nix build .#deployer-ci-image --print-build-logs "$@"
+  scripts.build-deployer-image.exec = ''
+    nix build .#deployer-image --print-build-logs "$@"
   '';
 
-  scripts.push-ci-image.exec = ''
+  scripts.build-server-vm-image.exec = ''
+    if [ -n "''${DEPLOYER_SSH_PUBLIC_KEY:-}" ]; then
+      nix build --impure .#server-vm-image --print-build-logs "$@"
+    else
+      export DEPLOYER_SSH_PUBLIC_KEY="$(cat test/state/ssh/id_ed25519.pub 2>/dev/null || true)"
+      if [ -n "$DEPLOYER_SSH_PUBLIC_KEY" ]; then
+        nix build --impure .#server-vm-image --print-build-logs "$@"
+      else
+        nix build .#server-vm-image --print-build-logs "$@"
+      fi
+    fi
+  '';
+
+  scripts.push-deployer-image.exec = ''
     set -euo pipefail
     archive="$(readlink -f result)"
     . ci/push-registry-image.sh
-    dest="''${CI_REGISTRY_IMAGE:-registry.example.com/deployer}/deployer-ci"
+    dest="''${CI_REGISTRY_IMAGE:-registry.example.com/deployer}/deployer"
     tag="''${1:-local}"
     push_registry_image "$dest" "$tag" "$archive"
   '';

@@ -1,3 +1,4 @@
+# Local QEMU runner for the server VM (e2e tests with port forwards).
 { lib, pkgs, modulesPath, sshPublicKey ? "", ... }:
 
 {

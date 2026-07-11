@@ -32,23 +32,37 @@
 
       pkgs = nixpkgs.legacyPackages.${system};
 
-      deployerCiImage = import ./ci/deployer-ci-image.nix { inherit pkgs; };
+      deployerImage = import ./ci/deployer-image.nix { inherit pkgs; };
     in {
       packages.${system} = appPackages // {
         default = appPackages.example;
-        vm = self.nixosConfigurations.webagency-vm.config.system.build.vm;
-        deployer-ci-image = deployerCiImage;
+        # Server VM: k3s host (cloud disk image + local QEMU runner for e2e).
+        server-vm-image = self.nixosConfigurations.server-vm.config.system.build.image;
+        server-vm-local = self.nixosConfigurations.server-vm-local.config.system.build.vm;
+        # Deployer: podman container that deploys apps to a running server.
+        deployer-image = deployerImage;
       };
 
       nixosConfigurations = {
-        webagency-vm = nixpkgs.lib.nixosSystem {
+        server-vm-local = nixpkgs.lib.nixosSystem {
           inherit system;
           specialArgs = {
             sshPublicKey = builtins.getEnv "DEPLOYER_SSH_PUBLIC_KEY";
           };
           modules = [
             ./cluster/configuration.nix
-            ./cluster/vm-test.nix
+            ./cluster/server-vm-local.nix
+          ];
+        };
+
+        server-vm = nixpkgs.lib.nixosSystem {
+          inherit system;
+          specialArgs = {
+            sshPublicKey = builtins.getEnv "DEPLOYER_SSH_PUBLIC_KEY";
+          };
+          modules = [
+            ./cluster/configuration.nix
+            ./cluster/server-vm-cloud.nix
           ];
         };
       };

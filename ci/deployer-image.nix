@@ -1,4 +1,4 @@
-# Lightweight GitLab CI deploy job container image (podman + kubectl + nix).
+# Deployer container image: connects to a running k3s server and deploys apps.
 { pkgs }:
 let
   inherit (pkgs) lib;
@@ -16,12 +16,12 @@ let
   ];
 
   profile = pkgs.buildEnv {
-    name = "deployer-ci-profile";
+    name = "deployer-profile";
     paths = packages;
     pathsToLink = [ "/bin" "/share" "/lib" ];
   };
 
-  etc = pkgs.runCommand "deployer-ci-etc" { } ''
+  etc = pkgs.runCommand "deployer-etc" { } ''
     mkdir -p $out/etc/containers $out/etc/nix
     cp ${./containers/policy.json} $out/etc/containers/policy.json
     cat > $out/etc/containers/registries.conf <<'EOF'
@@ -43,7 +43,7 @@ let
 
 in
 pkgs.dockerTools.buildLayeredImage {
-  name = "deployer-ci";
+  name = "deployer";
   tag = "latest";
   contents = [ profile etc ];
   config = {

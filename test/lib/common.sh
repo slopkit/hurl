@@ -87,7 +87,7 @@ build_vm() {
   DEPLOYER_SSH_PUBLIC_KEY="$(cat "$SSH_KEY.pub")"
 
   log "Building NixOS k3s VM (this can take a while on first run)"
-  nix build --impure "$REPO_ROOT#vm" -o "$STATE_DIR/vm-result"
+  nix build --impure "$REPO_ROOT#server-vm-local" -o "$STATE_DIR/vm-result"
   vm_pubkey_stamp > "$VM_PUBKEY_FILE"
 }
 
