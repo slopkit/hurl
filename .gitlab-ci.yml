@@ -21,6 +21,8 @@ variables:
     pull_policy: always
   resource_group: nix-ci-store
   before_script:
+    - mkdir -p "${CI_PROJECT_DIR}/.tmp"
+    - export TMPDIR="${CI_PROJECT_DIR}/.tmp"
     - . ci/nix-ci-cache.sh
     - nix_ci_setup
     - nix_ci_verify_substituters
