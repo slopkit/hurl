@@ -29,22 +29,6 @@ Deploy target (pick one in the consuming project):
 
 See the [deploy component page](https://gitlab.techtailors.net/explore/catalog/slopkit/push) for all inputs.
 
-### Legacy project include
-
-Older app repos can still include the shared config directly:
-
-```yaml
-include:
-  - project: slopkit/push
-    ref: main
-    file: /ci/gitlab-deploy.yml
-
-deploy:
-  extends: .push:deploy
-```
-
-Prefer the catalog component for version pinning.
-
 ## Local development
 
 Requires [devenv](https://devenv.sh/) (`direnv allow`). Run end-to-end tests with `./test/e2e.sh`.

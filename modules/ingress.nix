@@ -10,9 +10,8 @@ in {
     kubernetes.resources.ingresses.${app.name} = {
       metadata = {
         namespace = app.name;
-        annotations = {
-          "traefik.ingress.kubernetes.io/router.entrypoints" =
-            if localDev then "web" else "websecure";
+        annotations = lib.optionalAttrs localDev {
+          "traefik.ingress.kubernetes.io/router.entrypoints" = "web";
         } // lib.optionalAttrs (!localDev) {
           "cert-manager.io/cluster-issuer" = "default";
         };
