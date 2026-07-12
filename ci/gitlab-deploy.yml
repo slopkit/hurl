@@ -49,12 +49,14 @@ variables:
   before_script:
     - |
       if [ -f ci/gitlab-ci-before.sh ]; then
-        bash ci/gitlab-ci-before.sh
+        # shellcheck source=ci/gitlab-ci-before.sh
+        . ci/gitlab-ci-before.sh
       else
         project="${DEPLOYER_PROJECT_PATH:-dev-agency/deployer}"
         ref="${DEPLOYER_REF:-main}"
         raw="${DEPLOYER_RAW_URL:-https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}/-/raw/${ref}}"
-        bash -c "$(curl -fsSL "${raw}/ci/gitlab-ci-before.sh")"
+        # shellcheck source=/dev/null
+        . <(curl -fsSL "${raw}/ci/gitlab-ci-before.sh")
       fi
 
 .deployer:setup:
