@@ -32,13 +32,13 @@ in
 
   scripts.build-server-vm-image.exec = ''
     if [ -n "''${DEPLOYER_SSH_PUBLIC_KEY:-}" ]; then
-      nix build --impure .#server-vm-image --print-build-logs "$@"
+      nix build --impure ./server-vm#server-vm-image --print-build-logs "$@"
     else
       export DEPLOYER_SSH_PUBLIC_KEY="$(cat test/state/ssh/id_ed25519.pub 2>/dev/null || true)"
       if [ -n "$DEPLOYER_SSH_PUBLIC_KEY" ]; then
-        nix build --impure .#server-vm-image --print-build-logs "$@"
+        nix build --impure ./server-vm#server-vm-image --print-build-logs "$@"
       else
-        nix build .#server-vm-image --print-build-logs "$@"
+        nix build ./server-vm#server-vm-image --print-build-logs "$@"
       fi
     fi
   '';

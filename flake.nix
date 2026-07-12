@@ -4,9 +4,11 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
     kubenix.url = "github:hall/kubenix";
+    server-vm.url = "path:./server-vm";
+    server-vm.inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = inputs@{ self, nixpkgs, kubenix, ... }:
+  outputs = inputs@{ self, nixpkgs, kubenix, server-vm, ... }:
     let
       system = "x86_64-linux";
       lib = nixpkgs.lib;
@@ -35,35 +37,10 @@
     in {
       packages.${system} = appPackages // {
         default = appPackages.example;
-        # Server VM: k3s host (cloud disk image + local QEMU runner for e2e).
-        server-vm-image = self.nixosConfigurations.server-vm.config.system.build.image;
-        server-vm-local = self.nixosConfigurations.server-vm-local.config.system.build.vm;
+        # Re-export server-vm flake packages for existing scripts/CI paths.
+        inherit (server-vm.packages.${system}) server-vm-image server-vm-local;
         # Deployer: podman container that deploys apps to a running server.
         deployer-image = deployerImage;
-      };
-
-      nixosConfigurations = {
-        server-vm-local = nixpkgs.lib.nixosSystem {
-          inherit system;
-          specialArgs = {
-            sshPublicKey = builtins.getEnv "DEPLOYER_SSH_PUBLIC_KEY";
-          };
-          modules = [
-            ./cluster/configuration.nix
-            ./cluster/server-vm-local.nix
-          ];
-        };
-
-        server-vm = nixpkgs.lib.nixosSystem {
-          inherit system;
-          specialArgs = {
-            sshPublicKey = builtins.getEnv "DEPLOYER_SSH_PUBLIC_KEY";
-          };
-          modules = [
-            ./cluster/configuration.nix
-            ./cluster/server-vm-cloud.nix
-          ];
-        };
       };
 
       lib.${system} = {

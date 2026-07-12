@@ -20,9 +20,9 @@ build-server-vm-image:
     - |
       if [ -n "${DEPLOYER_SSH_PUBLIC_KEY:-}" ]; then
         export DEPLOYER_SSH_PUBLIC_KEY
-        nix_ci_build --impure .#server-vm-image
+        nix_ci_build --impure ./server-vm#server-vm-image
       else
-        nix_ci_build .#server-vm-image
+        nix_ci_build ./server-vm#server-vm-image
       fi
     - . ci/push-server-vm-image.sh
     - |

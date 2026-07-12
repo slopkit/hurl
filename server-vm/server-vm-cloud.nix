@@ -1,5 +1,5 @@
 # Server VM disk image: bootable k3s host for cloud providers (qcow2 + cloud-init).
-{ lib, modulesPath, sshPublicKey ? "", ... }:
+{ config, lib, modulesPath, sshPublicKey ? "", ... }:
 
 {
   imports = [
@@ -13,7 +13,8 @@
     efiSupport = true;
   };
 
-  virtualisation.diskSize = 10240;
+  # Default for disk-image.nix: size to closure + 512M headroom.
+  virtualisation.diskSize = lib.mkDefault "auto";
 
   boot.loader.efi.canTouchEfiVariables = lib.mkForce false;
   networking.useDHCP = lib.mkDefault false;

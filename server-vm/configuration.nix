@@ -13,6 +13,10 @@ in {
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
 
+  # Slim image: the VM only runs k3s; deploy/build happens on CI runners.
+  documentation.enable = false;
+  nix.enable = false;
+
   networking = {
     hostName = "webagency";
     firewall.allowedTCPPorts = [ 80 443 6443 ];
