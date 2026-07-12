@@ -5,6 +5,14 @@ TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=test/lib/common.sh
 source "$TEST_DIR/lib/common.sh"
 
+resolve_ci_deploy_job() {
+  case "${DEPLOY_NIX}" in
+    apps/example/deploy.nix) printf '%s' "deploy:example" ;;
+    apps/example-static/deploy.nix) printf '%s' "deploy:example-static" ;;
+    *) die "No gitlab-ci-local job for DEPLOY_NIX=${DEPLOY_NIX}" ;;
+  esac
+}
+
 run_deploy_job() {
   require_cmd gitlab-ci-local
   require_cmd nix
@@ -12,6 +20,8 @@ run_deploy_job() {
 
   export_deploy_env
   cd "$REPO_ROOT"
+  local job
+  job="$(resolve_ci_deploy_job)"
 
   if git rev-parse --git-dir >/dev/null 2>&1 && \
      git remote get-url origin >/dev/null 2>&1 && \
@@ -19,8 +29,8 @@ run_deploy_job() {
     git remote set-head origin -a >/dev/null 2>&1 || git remote set-head origin main >/dev/null 2>&1 || true
   fi
 
-  log "Running deploy job via gitlab-ci-local (shell executor)"
-  gitlab-ci-local deploy \
+  log "Running ${job} via gitlab-ci-local (shell executor)"
+  gitlab-ci-local "$job" \
     --cwd . \
     --shell-executor-no-image \
     --variable "DEPLOY_HOST=${DEPLOY_HOST}" \

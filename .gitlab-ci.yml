@@ -2,12 +2,10 @@ include:
   - local: ci/gitlab-deploy.yml
 
 stages:
-  - .pre
   - deploy
   - release
 
 variables:
-  DEPLOY_NIX: apps/example/deploy.nix
   DOCKER_REGISTRY: $CI_REGISTRY_IMAGE
   PUSH_ROOT_DOMAIN: techtailors.net
 
@@ -17,7 +15,7 @@ variables:
     - if: $CI_COMMIT_BRANCH == "main"
 
 build-server-vm-image:
-  stage: .pre
+  stage: deploy
   extends:
     - .push:ci-before
     - .push:integration-rules
@@ -39,10 +37,21 @@ build-server-vm-image:
         push_server_vm_image "${NIX_CI_ARTIFACT}" "mr-${CI_MERGE_REQUEST_IID}"
       fi
 
-deploy:
+deploy:example:
+  stage: deploy
   extends:
     - .push:deploy
     - .push:integration-rules
+  variables:
+    DEPLOY_NIX: apps/example/deploy.nix
+
+deploy:example-static:
+  stage: deploy
+  extends:
+    - .push:deploy
+    - .push:integration-rules
+  variables:
+    DEPLOY_NIX: apps/example-static/deploy.nix
 
 create-release:
   stage: release

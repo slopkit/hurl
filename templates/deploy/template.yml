@@ -28,7 +28,6 @@ spec:
 ---
 .push:shell:
   tags: [nix]
-  resource_group: omega-nix
 
 .push:ci-before:
   extends: .push:shell
