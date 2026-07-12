@@ -1,4 +1,4 @@
-# Deployer container image: connects to a running k3s server and deploys apps.
+# SlopKit Push container image: connects to a running k3s server and deploys apps.
 { pkgs }:
 let
   inherit (pkgs) lib;
@@ -16,12 +16,12 @@ let
   ];
 
   profile = pkgs.buildEnv {
-    name = "deployer-profile";
+    name = "push-profile";
     paths = packages;
     pathsToLink = [ "/bin" "/share" "/lib" ];
   };
 
-  etc = pkgs.runCommand "deployer-etc" { } ''
+  etc = pkgs.runCommand "push-etc" { } ''
     mkdir -p $out/etc/containers $out/etc/nix
     cp ${./containers/policy.json} $out/etc/containers/policy.json
     cat > $out/etc/containers/registries.conf <<'EOF'
@@ -43,7 +43,7 @@ let
 
 in
 pkgs.dockerTools.buildLayeredImage {
-  name = "deployer";
+  name = "push";
   tag = "latest";
   contents = [ profile etc ];
   config = {

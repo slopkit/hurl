@@ -21,6 +21,6 @@
 
   environment.systemPackages = with pkgs; [ curl k9s ];
 
-  deployer.welcome.testMode = true;
-  deployer.welcome.hostHttpPort = 18080;
+  push.welcome.testMode = true;
+  push.welcome.hostHttpPort = 18080;
 }

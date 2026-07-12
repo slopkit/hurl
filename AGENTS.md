@@ -11,9 +11,9 @@
 
 ## Learned Workspace Facts
 
-- Nix + Kubenix + k3s scaffold in `flake.nix`: (1) `server-vm/` flake (k3s host image), (2) `modules/` + `deploy.nix` app contract, (3) GitLab CI (`build-server-vm-image`, reusable `ci/gitlab-deploy.yml` + `ci/lib/deployer-clone.sh` for app repos); flake pinned to `nixos-26.05`.
+- SlopKit Push: Nix + Kubenix + k3s scaffold in `flake.nix`: (1) `server-vm/` flake (k3s host image), (2) `modules/` + `deploy.nix` app contract, (3) GitLab CI (`build-server-vm-image`, reusable `ci/gitlab-deploy.yml` + `ci/lib/push-clone.sh` for app repos); flake pinned to `nixos-26.05`.
 - Apps declare `deploy.nix` with `app = { ... }`; types `dockerfile` (podman build + k3s import) and `static` (ConfigMap + pinned nginx, no image build); `app.name` must match the flake package name.
-- Local server VM (e2e): `server-vm#server-vm-local` QEMU runner, port forwards SSH 2222, HTTP 18080, HTTPS 18443, K8s 16443 (`server-vm/server-vm-local.nix`); build with `nix build --impure ./server-vm#server-vm-local` and `DEPLOYER_SSH_PUBLIC_KEY`.
+- Local server VM (e2e): `server-vm#server-vm-local` QEMU runner, port forwards SSH 2222, HTTP 18080, HTTPS 18443, K8s 16443 (`server-vm/server-vm-local.nix`); build with `nix build --impure ./server-vm#server-vm-local` and `PUSH_SSH_PUBLIC_KEY`.
 - Remote `kubectl` on the VM requires `KUBECONFIG=/etc/rancher/k3s/k3s.yaml` (set in `server-vm/configuration.nix` and test/deploy scripts).
 - E2e default deploys both `apps/example` (dockerfile) and `apps/example-static` (static) via `gitlab-ci-local` shell executor; set `DEPLOY_NIX` to run one app only.
 - Local test URLs use `127.0.0.1.nip.io` (`http://<app>.127.0.0.1.nip.io:18080/` from host); bare `127.0.0.1:18080` won't match ingress Host. VM console banner writes links to `/run/issue` (not `/etc/motd`).
@@ -22,7 +22,7 @@
 - devenv packages kubectl, kubenix, gitlab-ci-local, podman, openssh, curl, jq, zellij, regctl, nix; gitlab-ci-local runs deploy jobs with `--shell-executor-no-image` (host nix/podman, same as CI).
 - Set `CONTAINER_PLATFORM=linux/amd64` (default in deploy scripts) to avoid nginx/docker exec format errors on the x86_64 VM.
 - GitLab CI uses the omega shell runner (`omega-nix-shell`, tag `nix`) for all jobs — Nix builds and deploy. Configured in `nix-configs` (`hosts/omega/modules/gitlab-runner.nix`); jobs set `tags: [nix]` and `resource_group: omega-nix` via `ci/gitlab-deploy.yml`.
-- CI bootstrap: `ci/gitlab-ci-before.sh` sources `ci/nix-ci-cache.sh` (resolves deployer checkout for app repos via `ci/lib/deployer-clone.sh`). `nix_ci_setup` enables flakes; `nix_ci_ensure_tools` is a no-op when the runner PATH already has podman/kubectl/regctl.
-- Deploy runs `ci/deploy.sh` directly on the host (no `DEPLOYER_IMAGE` container). Host k3s on omega is detected via `/etc/rancher/k3s/k3s.yaml`; otherwise SSH/kubeconfig CI variables. Removed `build-deployer-image` job and `determinate-nix-image` / `/mnt/nix-ci-store` PVC chroot.
-- `.#deployer-image` remains in the flake for manual/local container use (`devenv` `build-deployer-image` script) but is not built in GitLab CI or e2e anymore.
-- Server VM image (cloud): `server-vm#server-vm-image` → GitLab generic package `server-vm` (`server-vm.qcow2`); bootable k3s host from `server-vm/configuration.nix` + cloud-init; independent deployer flake.
+- CI bootstrap: `ci/gitlab-ci-before.sh` sources `ci/nix-ci-cache.sh` (resolves SlopKit Push checkout for app repos via `ci/lib/push-clone.sh`). `nix_ci_setup` enables flakes; `nix_ci_ensure_tools` is a no-op when the runner PATH already has podman/kubectl/regctl.
+- Deploy runs `ci/deploy.sh` directly on the host (no `PUSH_IMAGE` container). Host k3s on omega is detected via `/etc/rancher/k3s/k3s.yaml`; otherwise SSH/kubeconfig CI variables. Removed `build-push-image` job and `determinate-nix-image` / `/mnt/nix-ci-store` PVC chroot.
+- `.#push-image` remains in the flake for manual/local container use (`devenv` `build-push-image` script) but is not built in GitLab CI or e2e anymore.
+- Server VM image (cloud): `server-vm#server-vm-image` → GitLab generic package `server-vm` (`server-vm.qcow2`); bootable k3s host from `server-vm/configuration.nix` + cloud-init; independent SlopKit Push server-vm flake.

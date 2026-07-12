@@ -4,9 +4,9 @@ include:
 variables:
   DEPLOY_NIX: apps/example/deploy.nix
   DOCKER_REGISTRY: $CI_REGISTRY_IMAGE
-  DEPLOYER_ROOT_DOMAIN: techtailors.net
+  PUSH_ROOT_DOMAIN: techtailors.net
 
-.deployer:integration-rules:
+.push:integration-rules:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main"
@@ -14,12 +14,12 @@ variables:
 build-server-vm-image:
   stage: .pre
   extends:
-    - .deployer:ci-before
-    - .deployer:integration-rules
+    - .push:ci-before
+    - .push:integration-rules
   script:
     - |
-      if [ -n "${DEPLOYER_SSH_PUBLIC_KEY:-}" ]; then
-        export DEPLOYER_SSH_PUBLIC_KEY
+      if [ -n "${PUSH_SSH_PUBLIC_KEY:-}" ]; then
+        export PUSH_SSH_PUBLIC_KEY
         nix_ci_build --impure ./server-vm#server-vm-image
       else
         nix_ci_build ./server-vm#server-vm-image
@@ -36,5 +36,5 @@ build-server-vm-image:
 
 deploy:
   extends:
-    - .deployer:deploy
-    - .deployer:integration-rules
+    - .push:deploy
+    - .push:integration-rules

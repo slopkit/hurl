@@ -100,7 +100,7 @@ export DEPLOY_NIX="${DEPLOY_NIX:-}"
 # shellcheck source=test/lib/common.sh
 source "$TEST_DIR/lib/common.sh"
 
-export DEPLOYER_E2E_ZELLIJ="${DEPLOYER_E2E_ZELLIJ:-$([ "$USE_ZELLIJ" = "1" ] && echo 1 || echo 0)}"
+export PUSH_E2E_ZELLIJ="${PUSH_E2E_ZELLIJ:-$([ "$USE_ZELLIJ" = "1" ] && echo 1 || echo 0)}"
 
 require_cmd nix
 require_cmd podman
@@ -117,7 +117,7 @@ log "Checking test VM image"
 ensure_vm_built
 
 start_vm
-if [ "$DEPLOYER_E2E_ZELLIJ" != "1" ]; then
+if [ "$PUSH_E2E_ZELLIJ" != "1" ]; then
   start_vm_log_tail
 fi
 
@@ -148,6 +148,6 @@ if [ "$KEEP_VM" = "1" ]; then
   log "Stop later with: ./test/e2e.sh --cleanup-only"
 fi
 
-if [ "$DEPLOYER_E2E_ZELLIJ" = "1" ]; then
+if [ "$PUSH_E2E_ZELLIJ" = "1" ]; then
   log "Detach zellij with Ctrl-o d (VM log and k9s panes stay open)"
 fi

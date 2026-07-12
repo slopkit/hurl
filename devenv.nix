@@ -26,16 +26,16 @@ in
     exec ./test/e2e.sh "$@"
   '';
 
-  scripts.build-deployer-image.exec = ''
-    nix build .#deployer-image --print-build-logs "$@"
+  scripts.build-push-image.exec = ''
+    nix build .#push-image --print-build-logs "$@"
   '';
 
   scripts.build-server-vm-image.exec = ''
-    if [ -n "''${DEPLOYER_SSH_PUBLIC_KEY:-}" ]; then
+    if [ -n "''${PUSH_SSH_PUBLIC_KEY:-}" ]; then
       nix build --impure ./server-vm#server-vm-image --print-build-logs "$@"
     else
-      export DEPLOYER_SSH_PUBLIC_KEY="$(cat test/state/ssh/id_ed25519.pub 2>/dev/null || true)"
-      if [ -n "$DEPLOYER_SSH_PUBLIC_KEY" ]; then
+      export PUSH_SSH_PUBLIC_KEY="$(cat test/state/ssh/id_ed25519.pub 2>/dev/null || true)"
+      if [ -n "$PUSH_SSH_PUBLIC_KEY" ]; then
         nix build --impure ./server-vm#server-vm-image --print-build-logs "$@"
       else
         nix build ./server-vm#server-vm-image --print-build-logs "$@"
@@ -43,11 +43,11 @@ in
     fi
   '';
 
-  scripts.push-deployer-image.exec = ''
+  scripts.push-push-image.exec = ''
     set -euo pipefail
     archive="$(readlink -f result)"
     . ci/push-registry-image.sh
-    dest="''${CI_REGISTRY_IMAGE:-registry.example.com/deployer}/deployer"
+    dest="''${CI_REGISTRY_IMAGE:-registry.example.com/push}/push"
     tag="''${1:-local}"
     push_registry_image "$dest" "$tag" "$archive"
   '';

@@ -1,8 +1,8 @@
 { config, pkgs, lib, ... }:
 
 let
-  cfg = config.deployer.welcome;
-  updateScript = pkgs.writeShellScript "deployer-update-apps-welcome" ''
+  cfg = config.push.welcome;
+  updateScript = pkgs.writeShellScript "push-update-apps-welcome" ''
     set -euo pipefail
 
     export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
@@ -16,7 +16,7 @@ let
 
     {
       printf '\n'
-      echo "Web Agency k3s (${config.networking.hostName})"
+      echo "SlopKit Push k3s (${config.networking.hostName})"
       echo ""
       echo "Deployed apps:"
       if [ -z "$hosts" ]; then
@@ -41,7 +41,7 @@ let
     } > "$issue"
   '';
 in {
-  options.deployer.welcome = {
+  options.push.welcome = {
     enable = lib.mkEnableOption "dynamic deployed app links on the console login banner (/run/issue)";
 
     testMode = lib.mkOption {
@@ -59,14 +59,14 @@ in {
 
   config = lib.mkIf cfg.enable {
     # agetty reads /etc/issue then /run/issue; keep the static file empty so only
-    # the dynamic banner from deployer-apps-welcome is shown on the console.
+    # the dynamic banner from push-apps-welcome is shown on the console.
     environment.etc."issue".text = lib.mkForce "";
 
     environment.systemPackages = [ pkgs.jq ];
 
     services.openssh.settings.PrintMotd = lib.mkDefault false;
 
-    systemd.services.deployer-apps-welcome = {
+    systemd.services.push-apps-welcome = {
       description = "Refresh /run/issue with deployed app URLs";
       wantedBy = [ "multi-user.target" ];
       after = [ "k3s.service" "network-online.target" ];

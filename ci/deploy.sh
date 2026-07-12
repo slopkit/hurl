@@ -7,14 +7,14 @@ set -euo pipefail
 #   [vm-host]          SSH target for the k3s VM (user@host)
 #
 # Environment:
-#   DOCKER_REGISTRY    Container registry (default: ghcr.io/web-agency)
+#   DOCKER_REGISTRY    Container registry (default: ghcr.io/push)
 #   GIT_COMMIT         Image tag (default: git HEAD or "latest")
 #   SSH_KEY            Path to SSH private key (default: test/state/ssh/id_ed25519 when present)
 #   DEPLOY_SSH_PORT    SSH port (default: 2222 for 127.0.0.1)
 #   KUBECONFIG         Optional local kubeconfig instead of SSH apply
 #   CONTAINER_RUNTIME  Container CLI (default: podman)
 #   CONTAINER_PLATFORM OCI platform for builds/pulls (default: linux/amd64)
-#   DEPLOYER_ROOT_DOMAIN  Ingress root domain (default: 127.0.0.1.nip.io for deploy@127.0.0.1)
+#   PUSH_ROOT_DOMAIN  Ingress root domain (default: 127.0.0.1.nip.io for deploy@127.0.0.1)
 #
 # Example (monorepo):
 #   ./ci/deploy.sh ./apps/my-app/deploy.nix deploy@127.0.0.1
@@ -74,8 +74,8 @@ import_image_to_vm() {
 }
 
 resolve_root_domain() {
-  if [ -n "${DEPLOYER_ROOT_DOMAIN:-}" ]; then
-    printf '%s' "$DEPLOYER_ROOT_DOMAIN"
+  if [ -n "${PUSH_ROOT_DOMAIN:-}" ]; then
+    printf '%s' "$PUSH_ROOT_DOMAIN"
   elif [[ "${VM_HOST:-}" == *"127.0.0.1"* ]]; then
     printf '%s' "127.0.0.1.nip.io"
   else
@@ -104,7 +104,7 @@ refresh_vm_welcome() {
   [ -n "$VM_HOST" ] || return 0
   local ssh_opts
   mapfile -t ssh_opts < <(ssh_common_opts)
-  ssh "${ssh_opts[@]}" "$VM_HOST" "sudo -n systemctl start deployer-apps-welcome.service" 2>/dev/null || true
+  ssh "${ssh_opts[@]}" "$VM_HOST" "sudo -n systemctl start push-apps-welcome.service" 2>/dev/null || true
 }
 
 print_vm_welcome() {
@@ -118,7 +118,7 @@ print_vm_welcome() {
 
 IMAGE=""
 if grep -q 'type\s*=\s*"dockerfile"' "$DEPLOY_NIX"; then
-  REGISTRY="${DOCKER_REGISTRY:-ghcr.io/web-agency}"
+  REGISTRY="${DOCKER_REGISTRY:-ghcr.io/push}"
   COMMIT="${GIT_COMMIT:-${CI_COMMIT_SHA:-$(git rev-parse HEAD 2>/dev/null || echo latest)}}"
   IMAGE="$REGISTRY/$APP_NAME:$COMMIT"
   IMAGE_LATEST="$REGISTRY/$APP_NAME:latest"

@@ -1,5 +1,5 @@
 {
-  description = "Web Agency — deploy small web apps with Nix + k3s";
+  description = "SlopKit Push — deploy small web apps with Nix + k3s";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
@@ -33,14 +33,14 @@
 
       pkgs = nixpkgs.legacyPackages.${system};
 
-      deployerImage = import ./ci/deployer-image.nix { inherit pkgs; };
+      pushImage = import ./ci/push-image.nix { inherit pkgs; };
     in {
       packages.${system} = appPackages // {
         default = appPackages.example;
         # Re-export server-vm flake packages for existing scripts/CI paths.
         inherit (server-vm.packages.${system}) server-vm-image server-vm-local;
-        # Deployer: podman container that deploys apps to a running server.
-        deployer-image = deployerImage;
+        # SlopKit Push: podman container that deploys apps to a running server.
+        push-image = pushImage;
       };
 
       lib.${system} = {

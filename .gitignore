@@ -3,8 +3,8 @@
 /test/.state/
 /test/lib/.state/
 
-# Deployer repo clone during CI / local deploy setup
-/.deployer/
+# SlopKit Push repo clone during CI / local deploy setup
+/.push/
 
 # devenv
 /.devenv/

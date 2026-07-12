@@ -5,8 +5,8 @@ TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=test/lib/common.sh
 source "$TEST_DIR/lib/common.sh"
 
-printf '\033]0;deployer k9s\033\\'
-echo "==> deployer e2e (k9s pane)"
+printf '\033]0;SlopKit Push k9s\033\\'
+echo "==> SlopKit Push e2e (k9s pane)"
 echo "    target: deploy@127.0.0.1:${VM_SSH_PORT}"
 echo "    waiting for VM SSH and k9s..."
 echo ""

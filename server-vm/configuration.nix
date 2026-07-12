@@ -18,7 +18,7 @@ in {
   nix.enable = false;
 
   networking = {
-    hostName = "webagency";
+    hostName = "push";
     firewall.allowedTCPPorts = [ 80 443 6443 ];
   };
 
@@ -82,7 +82,7 @@ in {
     ];
   }];
 
-  deployer.welcome.enable = true;
+  push.welcome.enable = true;
 
   system.stateVersion = "26.05";
 }

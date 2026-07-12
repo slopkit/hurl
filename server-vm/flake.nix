@@ -1,5 +1,5 @@
 {
-  description = "Web Agency k3s server VM (cloud qcow2 + local QEMU)";
+  description = "SlopKit Push k3s server VM (cloud qcow2 + local QEMU)";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
@@ -12,7 +12,7 @@
       mkServerVm = targetModule: nixpkgs.lib.nixosSystem {
         inherit system;
         specialArgs = {
-          sshPublicKey = builtins.getEnv "DEPLOYER_SSH_PUBLIC_KEY";
+          sshPublicKey = builtins.getEnv "PUSH_SSH_PUBLIC_KEY";
         };
         modules = [
           ./configuration.nix

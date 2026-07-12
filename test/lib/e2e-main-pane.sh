@@ -6,10 +6,10 @@ ARGS_FILE="$REPO_ROOT/test/state/e2e-args"
 ENV_FILE="$REPO_ROOT/test/state/e2e-env.sh"
 
 cd "$REPO_ROOT"
-export DEPLOYER_E2E_ZELLIJ=1
+export PUSH_E2E_ZELLIJ=1
 
-printf '\033]0;deployer e2e\033\\'
-echo "==> deployer e2e (top pane)"
+printf '\033]0;SlopKit Push e2e\033\\'
+echo "==> SlopKit Push e2e (top pane)"
 echo "    repo: $REPO_ROOT"
 echo ""
 

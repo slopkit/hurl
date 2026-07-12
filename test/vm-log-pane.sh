@@ -5,8 +5,8 @@ TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VM_LOG_FILE="${TEST_DIR}/state/vm.log"
 VM_LOG_READY_FILE="${TEST_DIR}/state/vm-log.ready"
 
-printf '\033]0;deployer VM logs\033\\'
-echo "==> deployer e2e (VM log pane)"
+printf '\033]0;SlopKit Push VM logs\033\\'
+echo "==> SlopKit Push e2e (VM log pane)"
 echo "    log:  $VM_LOG_FILE"
 echo "    waiting for VM output..."
 echo ""

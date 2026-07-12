@@ -2,7 +2,7 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/.idea/deployer.iml" filepath="$PROJECT_DIR$/.idea/deployer.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/push.iml" filepath="$PROJECT_DIR$/.idea/push.iml" />
     </modules>
   </component>
 </project>

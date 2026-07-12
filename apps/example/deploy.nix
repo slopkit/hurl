@@ -4,7 +4,7 @@
     type = "dockerfile";
     domain = null;
 
-    registry = "ghcr.io/web-agency";
+    registry = "ghcr.io/push";
 
     postgres.enable = false;
 

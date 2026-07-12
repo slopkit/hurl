@@ -1,11 +1,11 @@
-# Reusable GitLab CI deploy configuration for Web Agency (Nix + k3s).
+# Reusable GitLab CI deploy configuration for SlopKit Push (Nix + k3s).
 #
 # All jobs run on the omega shell runner (tag: nix) with host nix/podman/kubectl.
 #
 # Import from another project:
 #
 #   include:
-#     - project: dev-agency/deployer
+#     - project: dev-agency/push
 #       ref: main
 #       file: /ci/gitlab-deploy.yml
 #
@@ -13,7 +13,7 @@
 #     DEPLOY_NIX: deploy.nix
 #
 #   deploy:
-#     extends: .deployer:deploy
+#     extends: .push:deploy
 #
 # Deploy target (pick one):
 #   • Host k3s: /etc/rancher/k3s/k3s.yaml on omega (default when runner is the k3s host)
@@ -22,13 +22,13 @@
 #
 # Optional CI/CD variables:
 #   DEPLOY_SSH_PORT          SSH port (default: 22, or 2222 for deploy@127.0.0.1)
-#   DEPLOYER_ROOT_DOMAIN     Ingress root domain (default: apps.example.com)
+#   PUSH_ROOT_DOMAIN         Ingress root domain (default: apps.example.com)
 #   DOCKER_REGISTRY          Image registry for dockerfile apps
-#   DEPLOYER_PROJECT_PATH    deployer repo path (default: dev-agency/deployer)
-#   DEPLOYER_REF             deployer git ref (default: main)
-#   DEPLOYER_CLONE_URL       Full git URL when CI_JOB_TOKEN cannot clone deployer
+#   PUSH_PROJECT_PATH        SlopKit Push repo path (default: dev-agency/push)
+#   PUSH_REF                 SlopKit Push git ref (default: main)
+#   PUSH_CLONE_URL           Full git URL when CI_JOB_TOKEN cannot clone SlopKit Push
 #
-# The importing project must provide flake.nix (inputs deployer) and deploy.nix.
+# The importing project must provide flake.nix (inputs push) and deploy.nix.
 
 stages:
   - deploy
@@ -37,56 +37,56 @@ variables:
   DEPLOY_NIX: deploy.nix
   CONTAINER_RUNTIME: podman
   CONTAINER_PLATFORM: linux/amd64
-  DEPLOYER_PROJECT_PATH: dev-agency/deployer
-  DEPLOYER_REF: main
+  PUSH_PROJECT_PATH: dev-agency/push
+  PUSH_REF: main
 
-.deployer:shell:
+.push:shell:
   tags: [nix]
   resource_group: omega-nix
 
-.deployer:ci-before:
-  extends: .deployer:shell
+.push:ci-before:
+  extends: .push:shell
   before_script:
     - |
       if [ -f ci/gitlab-ci-before.sh ]; then
         # shellcheck source=ci/gitlab-ci-before.sh
         . ci/gitlab-ci-before.sh
       else
-        project="${DEPLOYER_PROJECT_PATH:-dev-agency/deployer}"
-        ref="${DEPLOYER_REF:-main}"
-        raw="${DEPLOYER_RAW_URL:-https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}/-/raw/${ref}}"
+        project="${PUSH_PROJECT_PATH:-dev-agency/push}"
+        ref="${PUSH_REF:-main}"
+        raw="${PUSH_RAW_URL:-https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}/-/raw/${ref}}"
         # shellcheck source=/dev/null
         . <(curl -fsSL "${raw}/ci/gitlab-ci-before.sh")
       fi
 
-.deployer:setup:
-  extends: .deployer:ci-before
+.push:setup:
+  extends: .push:ci-before
   before_script:
-    - !reference [.deployer:ci-before, before_script]
+    - !reference [.push:ci-before, before_script]
     - |
       if [ -n "${CI_REGISTRY:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ]; then
         echo "$CI_REGISTRY_PASSWORD" | podman login -u "${CI_REGISTRY_USER:-gitlab-ci-token}" \
           --password-stdin "$CI_REGISTRY"
       fi
     - |
-      if [ ! -f ./ci/run-deploy.sh ] && [ ! -f "${DEPLOYER_CLONE_DIR:-.deployer}/ci/run-deploy.sh" ]; then
-        project="${DEPLOYER_PROJECT_PATH:-dev-agency/deployer}"
-        ref="${DEPLOYER_REF:-main}"
-        raw_url="${DEPLOYER_RAW_URL:-https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}/-/raw/${ref}}"
+      if [ ! -f ./ci/run-deploy.sh ] && [ ! -f "${PUSH_CLONE_DIR:-.push}/ci/run-deploy.sh" ]; then
+        project="${PUSH_PROJECT_PATH:-dev-agency/push}"
+        ref="${PUSH_REF:-main}"
+        raw_url="${PUSH_RAW_URL:-https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}/-/raw/${ref}}"
         # shellcheck source=/dev/null
-        . <(curl -fsSL "${raw_url}/ci/lib/deployer-clone.sh")
-        ensure_deployer_checkout .
+        . <(curl -fsSL "${raw_url}/ci/lib/push-clone.sh")
+        ensure_push_checkout .
       fi
 
-.deployer:deploy:
-  extends: .deployer:setup
+.push:deploy:
+  extends: .push:setup
   stage: deploy
   script:
     - |
       if [ -f ./ci/run-deploy.sh ]; then
         bash ./ci/run-deploy.sh
       else
-        bash "${DEPLOYER_CLONE_DIR:-.deployer}/ci/run-deploy.sh"
+        bash "${PUSH_CLONE_DIR:-.push}/ci/run-deploy.sh"
       fi
   rules:
     - if: $CI_PIPELINE_SOURCE == "web"

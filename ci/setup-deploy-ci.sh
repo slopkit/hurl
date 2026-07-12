@@ -3,18 +3,18 @@
 set -euo pipefail
 
 _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=lib/deployer-clone.sh
-. "$_SCRIPT_DIR/lib/deployer-clone.sh"
+# shellcheck source=lib/push-clone.sh
+. "$_SCRIPT_DIR/lib/push-clone.sh"
 
 resolve_deploy_script() {
-  if [ -n "${DEPLOYER_SCRIPT:-}" ] && [ -x "$DEPLOYER_SCRIPT" ]; then
+  if [ -n "${PUSH_SCRIPT:-}" ] && [ -x "$PUSH_SCRIPT" ]; then
     return 0
   fi
 
   local ci_dir
-  ci_dir="$(resolve_deployer_ci_dir "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")"
-  DEPLOYER_SCRIPT="${ci_dir}/deploy.sh"
-  [ -x "$DEPLOYER_SCRIPT" ] || chmod +x "$DEPLOYER_SCRIPT"
+  ci_dir="$(resolve_push_ci_dir "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")"
+  PUSH_SCRIPT="${ci_dir}/deploy.sh"
+  [ -x "$PUSH_SCRIPT" ] || chmod +x "$PUSH_SCRIPT"
 }
 
 setup_in_cluster_kubeconfig() {
@@ -77,7 +77,7 @@ setup_ssh_key() {
 
   if [ -n "${DEPLOY_SSH_PRIVATE_KEY:-}" ]; then
     install -d -m 700 "${HOME}/.ssh"
-    SSH_KEY="${HOME}/.ssh/deployer_deploy_key"
+    SSH_KEY="${HOME}/.ssh/push_deploy_key"
     printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" >"$SSH_KEY"
     chmod 600 "$SSH_KEY"
     export SSH_KEY
@@ -104,7 +104,7 @@ require_remote_config() {
 }
 
 resolve_deploy_script
-export DEPLOYER_SCRIPT
+export PUSH_SCRIPT
 
 if setup_explicit_kubeconfig; then
   echo "Using kubeconfig: ${KUBECONFIG}"

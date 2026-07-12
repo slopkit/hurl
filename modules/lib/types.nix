@@ -28,7 +28,7 @@ in {
 
     registry = mkOption {
       type = types.str;
-      default = "ghcr.io/web-agency";
+      default = "ghcr.io/push";
       description = "Container registry for dockerfile type images";
     };
 

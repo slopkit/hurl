@@ -55,7 +55,7 @@ EOF
 launch_e2e_zellij() {
   local repo_root="$1"
   shift
-  local session="deployer-e2e"
+  local session="push-e2e"
   local layout="$repo_root/test/state/e2e-layout.kdl"
   local args_file="$repo_root/test/state/e2e-args"
 

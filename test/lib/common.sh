@@ -83,8 +83,8 @@ build_vm() {
   require_cmd nix
   ensure_ssh_key
 
-  export DEPLOYER_SSH_PUBLIC_KEY
-  DEPLOYER_SSH_PUBLIC_KEY="$(cat "$SSH_KEY.pub")"
+  export PUSH_SSH_PUBLIC_KEY
+  PUSH_SSH_PUBLIC_KEY="$(cat "$SSH_KEY.pub")"
 
   log "Building NixOS k3s VM (this can take a while on first run)"
   nix build --impure "$REPO_ROOT/server-vm#server-vm-local" -o "$STATE_DIR/vm-result"
@@ -128,7 +128,7 @@ start_vm() {
   disown -h "$!" 2>/dev/null || true
   touch "$VM_LOG_READY_FILE"
 
-  if [ "${DEPLOYER_E2E_ZELLIJ:-}" != "1" ]; then
+  if [ "${PUSH_E2E_ZELLIJ:-}" != "1" ]; then
     tail -n 0 -F "$VM_LOG_FILE" 2>/dev/null \
       | stdbuf -oL awk '{ print "[vm] " $0; fflush() }' &
     echo $! >"$VM_LOG_TAIL_PID_FILE"
