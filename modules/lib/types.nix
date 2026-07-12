@@ -20,6 +20,12 @@ in {
       description = "Custom domain. Null generates <name>.<rootDomain> automatically";
     };
 
+    extraDomains = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      description = "Additional hostnames for the same ingress (TLS + routing)";
+    };
+
     rootDomain = mkOption {
       type = types.str;
       default = "apps.example.com";

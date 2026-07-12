@@ -56,6 +56,20 @@ deploy:example-static:
   variables:
     DEPLOY_NIX: apps/example-static/deploy.nix
 
+deploy:hurl-site:
+  stage: deploy
+  extends:
+    - .push:deploy
+    - .push:integration-rules
+  variables:
+    DEPLOY_NIX: apps/hurl-site/deploy.nix
+    PUSH_ROOT_DOMAIN: slopkit.dev
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  environment:
+    name: production
+    url: https://hurl.slopkit.dev
+
 create-release:
   stage: release
   image: registry.gitlab.com/gitlab-org/cli:latest
