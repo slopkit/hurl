@@ -1,5 +1,7 @@
 # Reusable GitLab CI deploy configuration for Web Agency (Nix + k3s).
 #
+# All jobs run on the omega shell runner (tag: nix) with host nix/podman/kubectl.
+#
 # Import from another project:
 #
 #   include:
@@ -12,10 +14,9 @@
 #
 #   deploy:
 #     extends: .deployer:deploy
-#     tags: [your-runner-tag]
 #
 # Deploy target (pick one):
-#   • In-cluster (default on omega): runner mounts k3s kubeconfig or uses pod SA token
+#   • Host k3s: /etc/rancher/k3s/k3s.yaml on omega (default when runner is the k3s host)
 #   • SSH: DEPLOY_HOST + DEPLOY_SSH_KEY / DEPLOY_SSH_PRIVATE_KEY
 #   • Explicit: KUBECONFIG or DEPLOY_KUBECONFIG (file CI variable)
 #
@@ -23,8 +24,6 @@
 #   DEPLOY_SSH_PORT          SSH port (default: 22, or 2222 for deploy@127.0.0.1)
 #   DEPLOYER_ROOT_DOMAIN     Ingress root domain (default: apps.example.com)
 #   DOCKER_REGISTRY          Image registry for dockerfile apps
-#   DEPLOYER_IMAGE         Deployer container image (nix, podman, kubectl, openssh)
-#   DEPLOY_CI_IMAGE        Alias for DEPLOYER_IMAGE (backward compat)
 #   DEPLOYER_PROJECT_PATH    deployer repo path (default: dev-agency/deployer)
 #   DEPLOYER_REF             deployer git ref (default: main)
 #   DEPLOYER_CLONE_URL       Full git URL when CI_JOB_TOKEN cannot clone deployer
@@ -41,15 +40,40 @@ variables:
   DEPLOYER_PROJECT_PATH: dev-agency/deployer
   DEPLOYER_REF: main
 
-.deployer:setup:
-  image: ${DEPLOYER_IMAGE:-$DEPLOY_CI_IMAGE}
+.deployer:shell:
+  tags: [nix]
+  resource_group: omega-nix
+
+.deployer:ci-before:
+  extends: .deployer:shell
   before_script:
-    - mkdir -p "${HOME}/.config/containers"
-    - printf '%s\n' '[storage]' 'driver = "vfs"' > "${HOME}/.config/containers/storage.conf"
+    - |
+      if [ -f ci/gitlab-ci-before.sh ]; then
+        bash ci/gitlab-ci-before.sh
+      else
+        project="${DEPLOYER_PROJECT_PATH:-dev-agency/deployer}"
+        ref="${DEPLOYER_REF:-main}"
+        raw="${DEPLOYER_RAW_URL:-https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}/-/raw/${ref}}"
+        bash -c "$(curl -fsSL "${raw}/ci/gitlab-ci-before.sh")"
+      fi
+
+.deployer:setup:
+  extends: .deployer:ci-before
+  before_script:
+    - !reference [.deployer:ci-before, before_script]
     - |
       if [ -n "${CI_REGISTRY:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ]; then
         echo "$CI_REGISTRY_PASSWORD" | podman login -u "${CI_REGISTRY_USER:-gitlab-ci-token}" \
           --password-stdin "$CI_REGISTRY"
+      fi
+    - |
+      if [ ! -f ./ci/run-deploy.sh ] && [ ! -f "${DEPLOYER_CLONE_DIR:-.deployer}/ci/run-deploy.sh" ]; then
+        project="${DEPLOYER_PROJECT_PATH:-dev-agency/deployer}"
+        ref="${DEPLOYER_REF:-main}"
+        raw_url="${DEPLOYER_RAW_URL:-https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}/-/raw/${ref}}"
+        # shellcheck source=/dev/null
+        . <(curl -fsSL "${raw_url}/ci/lib/deployer-clone.sh")
+        ensure_deployer_checkout .
       fi
 
 .deployer:deploy:
@@ -59,15 +83,8 @@ variables:
     - |
       if [ -f ./ci/run-deploy.sh ]; then
         bash ./ci/run-deploy.sh
-      elif [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
-        project="${DEPLOYER_PROJECT_PATH:-dev-agency/deployer}"
-        ref="${DEPLOYER_REF:-main}"
-        git clone --depth 1 --branch "$ref" \
-          "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}.git" .deployer
-        bash ./.deployer/ci/run-deploy.sh
       else
-        echo "ERROR: Cannot find ci/run-deploy.sh (not in deployer repo and not in GitLab CI)" >&2
-        exit 1
+        bash "${DEPLOYER_CLONE_DIR:-.deployer}/ci/run-deploy.sh"
       fi
   rules:
     - if: $CI_PIPELINE_SOURCE == "web"

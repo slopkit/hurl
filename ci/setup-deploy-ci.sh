@@ -2,36 +2,18 @@
 # Sourced by GitLab CI before deploy. Resolves deploy.sh and deploy credentials.
 set -euo pipefail
 
+_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/deployer-clone.sh
+. "$_SCRIPT_DIR/lib/deployer-clone.sh"
+
 resolve_deploy_script() {
   if [ -n "${DEPLOYER_SCRIPT:-}" ] && [ -x "$DEPLOYER_SCRIPT" ]; then
     return 0
   fi
-  if [ -x ./ci/deploy.sh ]; then
-    DEPLOYER_SCRIPT=./ci/deploy.sh
-    return 0
-  fi
 
-  if [ -x ./.deployer/ci/deploy.sh ]; then
-    DEPLOYER_SCRIPT=./.deployer/ci/deploy.sh
-    return 0
-  fi
-
-  local project_path="${DEPLOYER_PROJECT_PATH:-dev-agency/deployer}"
-  local ref="${DEPLOYER_REF:-main}"
-  local clone_dir="${DEPLOYER_CLONE_DIR:-.deployer}"
-
-  if [ -n "${DEPLOYER_CLONE_URL:-}" ]; then
-    clone_url="$DEPLOYER_CLONE_URL"
-  elif [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
-    clone_url="https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project_path}.git"
-  else
-    echo "ERROR: Cannot clone deployer (set DEPLOYER_CLONE_URL or run in GitLab CI)" >&2
-    return 1
-  fi
-
-  rm -rf "$clone_dir"
-  git clone --depth 1 --branch "$ref" "$clone_url" "$clone_dir"
-  DEPLOYER_SCRIPT="$clone_dir/ci/deploy.sh"
+  local ci_dir
+  ci_dir="$(resolve_deployer_ci_dir "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")"
+  DEPLOYER_SCRIPT="${ci_dir}/deploy.sh"
   [ -x "$DEPLOYER_SCRIPT" ] || chmod +x "$DEPLOYER_SCRIPT"
 }
 
@@ -70,7 +52,7 @@ setup_kubeconfig() {
     return 0
   fi
 
-  # Omega runner mounts host k3s config (see nixos-home-server gitlab runner config).
+  # Runner with host k3s kubeconfig bind-mounted into the job container.
   if [ -f /etc/rancher/k3s/k3s.yaml ]; then
     export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
     return 0
@@ -91,7 +73,7 @@ setup_ssh_key() {
 
   if [ -n "${DEPLOY_SSH_PRIVATE_KEY:-}" ]; then
     install -d -m 700 "${HOME}/.ssh"
-    SSH_KEY="${HOME}/.ssh/deployer_ci_key"
+    SSH_KEY="${HOME}/.ssh/deployer_deploy_key"
     printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" >"$SSH_KEY"
     chmod 600 "$SSH_KEY"
     export SSH_KEY

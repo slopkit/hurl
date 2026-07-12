@@ -3,54 +3,18 @@ include:
 
 variables:
   DEPLOY_NIX: apps/example/deploy.nix
-  DEPLOYER_IMAGE: $CI_REGISTRY_IMAGE/deployer:$CI_COMMIT_SHA
-  DEPLOY_CI_IMAGE: $DEPLOYER_IMAGE
   DOCKER_REGISTRY: $CI_REGISTRY_IMAGE
   DEPLOYER_ROOT_DOMAIN: techtailors.net
-  NIX_BUILDER_IMAGE: ${CI_REGISTRY}/${CI_PROJECT_NAMESPACE}/determinate-nix-image:latest
-  NIX_CI_STORE_ROOT: /mnt/nix-ci-store
 
 .deployer:integration-rules:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main"
 
-.deployer:nix-build:
-  image:
-    name: $NIX_BUILDER_IMAGE
-    pull_policy: always
-  resource_group: nix-ci-store
-  before_script:
-    - . ci/nix-ci-cache.sh
-    - nix_ci_setup
-    - nix_ci_verify_substituters
-
-# Deployer container: podman image used by deploy jobs to push apps to a server.
-build-deployer-image:
-  stage: .pre
-  extends:
-    - .deployer:nix-build
-    - .deployer:integration-rules
-  script:
-    - nix_ci_build .#deployer-image
-    - . ci/push-registry-image.sh
-    - |
-      echo "==> registry push tags for ${NIX_CI_ARTIFACT}"
-      archive="${NIX_CI_ARTIFACT}"
-      dest="$CI_REGISTRY_IMAGE/deployer"
-      for tag in "$CI_COMMIT_SHA" latest; do
-        [ "$tag" = "latest" ] && [ "${CI_COMMIT_BRANCH:-}" != "main" ] && continue
-        push_registry_image "$dest" "$tag" "$archive"
-      done
-      if [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
-        push_registry_image "$dest" "mr-${CI_MERGE_REQUEST_IID}" "$archive"
-      fi
-
-# Server VM disk image: bootable k3s host for cloud providers.
 build-server-vm-image:
   stage: .pre
   extends:
-    - .deployer:nix-build
+    - .deployer:ci-before
     - .deployer:integration-rules
   script:
     - |
@@ -74,4 +38,3 @@ deploy:
   extends:
     - .deployer:deploy
     - .deployer:integration-rules
-  needs: [build-deployer-image]

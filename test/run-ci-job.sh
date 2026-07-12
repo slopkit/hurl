@@ -6,7 +6,7 @@ TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$TEST_DIR/lib/common.sh"
 
 ensure_ci_image() {
-  local tag="${DEPLOYER_IMAGE:-${DEPLOY_CI_IMAGE:-deployer:local}}"
+  local tag="${DEPLOYER_IMAGE:-deployer:local}"
   log "Ensuring deployer image ($tag)"
   nix build .#deployer-image --print-build-logs
   podman load < result
@@ -81,8 +81,7 @@ run_deploy_job() {
     --variable "DEPLOY_SSH_PORT=${DEPLOY_SSH_PORT}"
     --variable "SSH_KEY=${SSH_KEY}"
     --variable "DEPLOY_NIX=${DEPLOY_NIX}"
-    --variable "DEPLOYER_IMAGE=${DEPLOYER_IMAGE:-${DEPLOY_CI_IMAGE:-deployer:local}}"
-    --variable "DEPLOY_CI_IMAGE=${DEPLOYER_IMAGE:-${DEPLOY_CI_IMAGE:-deployer:local}}"
+    --variable "DEPLOYER_IMAGE=${DEPLOYER_IMAGE:-deployer:local}"
     --variable "CONTAINER_RUNTIME=podman"
     --variable "CONTAINER_PLATFORM=${CONTAINER_PLATFORM:-linux/amd64}"
     --variable "CI_PIPELINE_SOURCE=web"
@@ -95,8 +94,8 @@ run_deploy_job() {
     gcl_args+=(--privileged)
   fi
 
-  # gitlab-runner exec was removed in Runner 17+. gitlab-ci-local runs the job
-  # container via podman. Nested podman is only needed for dockerfile app deploys.
+  # gitlab-ci-local runs the deploy job container via podman. Nested podman is
+  # only needed for dockerfile app deploys.
   log "Running deploy job via gitlab-ci-local (podman executor)"
   mapfile -t podman_mount_args < <(podman_socket_mount_args)
   mapfile -t podman_storage_args < <(podman_storage_mount_args)
