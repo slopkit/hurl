@@ -6,7 +6,7 @@ push_git_url() {
     return 0
   fi
   if [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
-    local project_path="${PUSH_PROJECT_PATH:-dev-agency/push}"
+    local project_path="${PUSH_PROJECT_PATH:-slopkit/push}"
     printf 'https://gitlab-ci-token:%s@%s/%s.git' \
       "$CI_JOB_TOKEN" "$CI_SERVER_HOST" "$project_path"
     return 0
