@@ -9,6 +9,9 @@ nix_ci_setup() {
 experimental-features = nix-command flakes
 substituters = ${NIX_CI_SUBSTITUTERS}
 EOF
+  if [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
+    printf 'access-tokens = %s=%s\n' "$CI_SERVER_HOST" "$CI_JOB_TOKEN" >> "${HOME}/.config/nix/nix.conf"
+  fi
   unset NIX_CONFIG
   export NIX_CI_RESULT="${CI_PROJECT_DIR:-$PWD}/result"
   export NIX_CI_ARTIFACT="${CI_PROJECT_DIR:-$PWD}/artifact"

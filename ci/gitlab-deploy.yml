@@ -32,6 +32,7 @@
 #   PUSH_REF                 SlopKit Push git ref (default: main)
 #   PUSH_CLONE_DIR           Checkout directory (default: .push)
 #   PUSH_CLONE_URL           Full git URL override when not using CI_JOB_TOKEN
+#   PUSH_FLAKE_INPUT         Flake input name for SlopKit Push (default: deployer)
 #
 # The importing project must provide flake.nix (inputs push) and deploy.nix.
 

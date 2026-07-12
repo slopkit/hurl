@@ -201,13 +201,24 @@ ensure_registry_pull_secret() {
     -n "$APP_NAME" --dry-run=client -o yaml | kubectl apply -f -
 }
 
+# App flakes fetch SlopKit Push as a git input (e.g. deployer.url). In CI we already
+# clone slopkit/push to .push — override the input so nix does not need git credentials.
+push_flake_input_args() {
+  local input_name="${PUSH_FLAKE_INPUT:-deployer}"
+  local clone_dir="${PUSH_CLONE_DIR:-.push}"
+  if [ -f "${clone_dir}/flake.nix" ]; then
+    printf '%s\n' "--override-input" "$input_name" "path:$(realpath "$clone_dir")"
+  fi
+}
+
 if [ -n "$IMAGE" ]; then
   DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
   PULL_SECRET_NIX=""
   if [ -n "${CI_REGISTRY:-}" ]; then
     PULL_SECRET_NIX="imagePullSecret = \"gitlab-registry\";"
   fi
-  nix build --impure --expr "
+  mapfile -t PUSH_FLAKE_ARGS < <(push_flake_input_args)
+  nix build --impure "${PUSH_FLAKE_ARGS[@]}" --expr "
     let
       flake = builtins.getFlake \"${REPO_ROOT}\";
     in flake.lib.x86_64-linux.mkDeployNixWithImage {
@@ -219,7 +230,8 @@ if [ -n "$IMAGE" ]; then
   " -o "$BUILD_DIR/result"
 else
   DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
-  nix build --impure --expr "
+  mapfile -t PUSH_FLAKE_ARGS < <(push_flake_input_args)
+  nix build --impure "${PUSH_FLAKE_ARGS[@]}" --expr "
     let
       flake = builtins.getFlake \"${REPO_ROOT}\";
     in flake.lib.x86_64-linux.mkDeployNixWithRootDomain {
