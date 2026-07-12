@@ -1,0 +1,92 @@
+# SlopKit Push deploy component — Nix + Kubenix + k3s on the omega shell runner.
+#
+# Consumes a flake.nix (inputs push) and deploy.nix from the importing project.
+spec:
+  component: [version, reference]
+  inputs:
+    stage:
+      default: deploy
+      description: Pipeline stage for the deploy job
+    deploy_nix:
+      default: deploy.nix
+      description: Path to deploy.nix in the consuming project
+    push_root_domain:
+      default: apps.example.com
+      description: Ingress root domain for deployed apps
+    push_project_path:
+      default: slopkit/push
+      description: SlopKit Push repo path for CI scripts when not vendored in the app repo
+    push_clone_dir:
+      default: .push
+      description: Directory for the SlopKit Push git checkout
+    container_runtime:
+      default: podman
+      description: Container runtime for dockerfile app builds
+    container_platform:
+      default: linux/amd64
+      description: Target platform for container image builds
+---
+.push:shell:
+  tags: [nix]
+  resource_group: omega-nix
+
+.push:ci-before:
+  extends: .push:shell
+  before_script:
+    - |
+      if [ -f ci/gitlab-ci-before.sh ]; then
+        # shellcheck source=ci/gitlab-ci-before.sh
+        . ci/gitlab-ci-before.sh
+      else
+        clone_dir="${PUSH_CLONE_DIR:-$[[ inputs.push_clone_dir ]]}"
+        if [ ! -f "${clone_dir}/ci/gitlab-ci-before.sh" ]; then
+          if [ -n "${PUSH_CLONE_URL:-}" ]; then
+            rm -rf "$clone_dir"
+            git clone --depth 1 --branch "${PUSH_REF:-$[[ component.version ]]}" "${PUSH_CLONE_URL}" "$clone_dir"
+          elif [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
+            project="${PUSH_PROJECT_PATH:-$[[ inputs.push_project_path ]]}"
+            rm -rf "$clone_dir"
+            git clone --depth 1 --branch "${PUSH_REF:-$[[ component.version ]]}" \
+              "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}.git" \
+              "$clone_dir"
+          else
+            echo "ERROR: Cannot clone SlopKit Push (set PUSH_CLONE_URL or run in GitLab CI)" >&2
+            exit 1
+          fi
+        fi
+        export PUSH_CLONE_DIR="$clone_dir"
+        # shellcheck source=/dev/null
+        . "${clone_dir}/ci/gitlab-ci-before.sh"
+      fi
+
+.push:setup:
+  extends: .push:ci-before
+  before_script:
+    - !reference [.push:ci-before, before_script]
+    - |
+      if [ -n "${CI_REGISTRY:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ]; then
+        echo "$CI_REGISTRY_PASSWORD" | podman login -u "${CI_REGISTRY_USER:-gitlab-ci-token}" \
+          --password-stdin "$CI_REGISTRY"
+      fi
+
+.push:deploy:
+  extends: .push:setup
+  stage: $[[ inputs.stage ]]
+  variables:
+    DEPLOY_NIX: $[[ inputs.deploy_nix ]]
+    PUSH_ROOT_DOMAIN: $[[ inputs.push_root_domain ]]
+    PUSH_PROJECT_PATH: $[[ inputs.push_project_path ]]
+    PUSH_REF: $[[ component.version ]]
+    PUSH_CLONE_DIR: $[[ inputs.push_clone_dir ]]
+    CONTAINER_RUNTIME: $[[ inputs.container_runtime ]]
+    CONTAINER_PLATFORM: $[[ inputs.container_platform ]]
+  script:
+    - |
+      if [ -f ./ci/run-deploy.sh ]; then
+        bash ./ci/run-deploy.sh
+      else
+        bash "${PUSH_CLONE_DIR:-.push}/ci/run-deploy.sh"
+      fi
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_BRANCH

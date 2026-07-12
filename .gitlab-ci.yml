@@ -1,6 +1,11 @@
 include:
   - local: ci/gitlab-deploy.yml
 
+stages:
+  - .pre
+  - deploy
+  - release
+
 variables:
   DEPLOY_NIX: apps/example/deploy.nix
   DOCKER_REGISTRY: $CI_REGISTRY_IMAGE
@@ -38,3 +43,13 @@ deploy:
   extends:
     - .push:deploy
     - .push:integration-rules
+
+create-release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/cli:latest
+  script: echo "Creating release $CI_COMMIT_TAG"
+  rules:
+    - if: $CI_COMMIT_TAG
+  release:
+    tag_name: $CI_COMMIT_TAG
+    description: "Release $CI_COMMIT_TAG of components in $CI_PROJECT_PATH"

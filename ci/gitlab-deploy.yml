@@ -2,15 +2,19 @@
 #
 # All jobs run on the omega shell runner (tag: nix) with host nix/podman/kubectl.
 #
-# Import from another project:
+# Import from another project (legacy):
 #
 #   include:
 #     - project: slopkit/push
 #       ref: main
 #       file: /ci/gitlab-deploy.yml
 #
-#   variables:
-#     DEPLOY_NIX: deploy.nix
+# Prefer the CI/CD catalog component:
+#
+#   include:
+#     - component: $CI_SERVER_FQDN/slopkit/push/deploy@1.0.0
+#       inputs:
+#         deploy_nix: deploy.nix
 #
 #   deploy:
 #     extends: .push:deploy
