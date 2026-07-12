@@ -1,5 +1,5 @@
-# Server VM disk image: bootable k3s host for cloud providers (qcow2 + cloud-init).
-{ config, lib, modulesPath, sshPublicKey ? "", ... }:
+# Cloud qcow2 disk image: cloud-init + qemu-guest drivers.
+{ lib, modulesPath, ... }:
 
 {
   imports = [
@@ -13,7 +13,6 @@
     efiSupport = true;
   };
 
-  # Default for disk-image.nix: size to closure + 512M headroom.
   virtualisation.diskSize = lib.mkDefault "auto";
 
   boot.loader.efi.canTouchEfiVariables = lib.mkForce false;
@@ -37,8 +36,4 @@
     };
     qemuGuest.enable = true;
   };
-
-  users.users.deploy.openssh.authorizedKeys.keys = lib.mkIf (sshPublicKey != "") [
-    sshPublicKey
-  ];
 }

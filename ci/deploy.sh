@@ -70,19 +70,7 @@ import_image_to_vm() {
     "$CONTAINER_RUNTIME" save "$IMAGE" | ssh "${ssh_opts[@]}" "$target" "$remote_cmd"
   }
 
-  if [[ "$VM_HOST" == *@* ]]; then
-    import_via "root@${VM_HOST#*@}" "k3s ctr images import -"
-  else
-    import_via "$VM_HOST" "sudo -n k3s ctr images import -"
-  fi
-}
-
-vm_root_host() {
-  if [[ "$VM_HOST" == *@* ]]; then
-    printf 'root@%s' "${VM_HOST#*@}"
-  else
-    printf '%s' "$VM_HOST"
-  fi
+  import_via "$VM_HOST" "sudo -n k3s ctr images import -"
 }
 
 resolve_root_domain() {
@@ -100,25 +88,23 @@ ensure_static_image_on_vm() {
     return 0
   fi
 
-  local ssh_opts target
+  local ssh_opts
   mapfile -t ssh_opts < <(ssh_common_opts)
-  target="$(vm_root_host)"
 
   echo ""
   echo "--- Ensuring $STATIC_NGINX_IMAGE ($CONTAINER_PLATFORM) on cluster ---"
-  ssh "${ssh_opts[@]}" "$target" "
-    k3s ctr images rm docker.io/library/nginx:alpine 2>/dev/null || true
-    k3s ctr images rm $STATIC_NGINX_IMAGE 2>/dev/null || true
-    k3s ctr images pull --platform $CONTAINER_PLATFORM $STATIC_NGINX_IMAGE
+  ssh "${ssh_opts[@]}" "$VM_HOST" "
+    sudo -n k3s ctr images rm docker.io/library/nginx:alpine 2>/dev/null || true
+    sudo -n k3s ctr images rm $STATIC_NGINX_IMAGE 2>/dev/null || true
+    sudo -n k3s ctr images pull --platform $CONTAINER_PLATFORM $STATIC_NGINX_IMAGE
   "
 }
 
 refresh_vm_welcome() {
   [ -n "$VM_HOST" ] || return 0
-  local ssh_opts target
+  local ssh_opts
   mapfile -t ssh_opts < <(ssh_common_opts)
-  target="$(vm_root_host)"
-  ssh "${ssh_opts[@]}" "$target" "systemctl start deployer-apps-welcome.service" 2>/dev/null || true
+  ssh "${ssh_opts[@]}" "$VM_HOST" "sudo -n systemctl start deployer-apps-welcome.service" 2>/dev/null || true
 }
 
 print_vm_welcome() {

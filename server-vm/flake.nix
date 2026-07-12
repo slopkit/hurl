@@ -8,6 +8,17 @@
   outputs = inputs@{ self, nixpkgs, ... }:
     let
       system = "x86_64-linux";
+
+      mkServerVm = targetModule: nixpkgs.lib.nixosSystem {
+        inherit system;
+        specialArgs = {
+          sshPublicKey = builtins.getEnv "DEPLOYER_SSH_PUBLIC_KEY";
+        };
+        modules = [
+          ./configuration.nix
+          targetModule
+        ];
+      };
     in {
       packages.${system} = {
         server-vm-image = self.nixosConfigurations.server-vm.config.system.build.image;
@@ -16,27 +27,8 @@
       };
 
       nixosConfigurations = {
-        server-vm-local = nixpkgs.lib.nixosSystem {
-          inherit system;
-          specialArgs = {
-            sshPublicKey = builtins.getEnv "DEPLOYER_SSH_PUBLIC_KEY";
-          };
-          modules = [
-            ./configuration.nix
-            ./server-vm-local.nix
-          ];
-        };
-
-        server-vm = nixpkgs.lib.nixosSystem {
-          inherit system;
-          specialArgs = {
-            sshPublicKey = builtins.getEnv "DEPLOYER_SSH_PUBLIC_KEY";
-          };
-          modules = [
-            ./configuration.nix
-            ./server-vm-cloud.nix
-          ];
-        };
+        server-vm = mkServerVm ./server-vm-cloud.nix;
+        server-vm-local = mkServerVm ./server-vm-local.nix;
       };
     };
 }

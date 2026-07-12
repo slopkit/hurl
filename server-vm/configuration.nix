@@ -1,4 +1,4 @@
-{ config, pkgs, lib, ... }:
+{ config, pkgs, lib, sshPublicKey ? "", ... }:
 
 let
   token  = "CHANGE_ME_CLUSTER_TOKEN";
@@ -46,25 +46,40 @@ in {
   };
 
   # SSH access for deployment
-  services.openssh.enable = true;
+  services.openssh = {
+    enable = true;
+    settings = {
+      PermitRootLogin = lib.mkDefault "prohibit-password";
+      PasswordAuthentication = lib.mkDefault false;
+      KbdInteractiveAuthentication = lib.mkDefault false;
+    };
+  };
   users.users.deploy = {
     isNormalUser = true;
-    openssh.authorizedKeys.keys = [
-      # Add your public key here
-    ];
+    openssh.authorizedKeys.keys = lib.optionals (sshPublicKey != "") [ sshPublicKey ];
   };
 
   # Allow deploy user to run kubectl
   environment.systemPackages = with pkgs; [ kubectl ];
   environment.variables.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
 
-  # CI image import fallback when registry push is unavailable
+  # Privileged ops run as deploy over SSH (sudo su / k3s / systemctl).
   security.sudo.extraRules = [{
     users = [ "deploy" ];
-    commands = [{
-      command = "${pkgs.k3s}/bin/k3s ctr images import *";
-      options = [ "NOPASSWD" ];
-    }];
+    commands = [
+      {
+        command = "${pkgs.su}/bin/su";
+        options = [ "NOPASSWD" ];
+      }
+      {
+        command = "${pkgs.k3s}/bin/k3s";
+        options = [ "NOPASSWD" ];
+      }
+      {
+        command = "${pkgs.systemd}/bin/systemctl";
+        options = [ "NOPASSWD" ];
+      }
+    ];
   }];
 
   deployer.welcome.enable = true;

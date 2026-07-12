@@ -72,8 +72,25 @@
     "root": {
       "inputs": {
         "kubenix": "kubenix",
-        "nixpkgs": "nixpkgs_2"
+        "nixpkgs": "nixpkgs_2",
+        "server-vm": "server-vm"
       }
+    },
+    "server-vm": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "path": "./server-vm",
+        "type": "path"
+      },
+      "original": {
+        "path": "./server-vm",
+        "type": "path"
+      },
+      "parent": []
     },
     "systems": {
       "locked": {
