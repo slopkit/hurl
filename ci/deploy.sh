@@ -86,9 +86,23 @@ can_import_image_locally() {
 
 import_image_locally() {
   echo "--- Importing image directly into local k3s ---"
-  if "$CONTAINER_RUNTIME" save "$IMAGE" | sudo -n k3s ctr images import -; then
+  local k3s_ctr=(k3s ctr)
+  if ! command -v k3s >/dev/null 2>&1; then
+    if command -v sudo >/dev/null 2>&1; then
+      k3s_ctr=(sudo -n k3s ctr)
+    else
+      return 1
+    fi
+  fi
+  if "$CONTAINER_RUNTIME" save "$IMAGE" | "${k3s_ctr[@]}" images import -; then
     echo "Imported: $IMAGE"
     return 0
+  fi
+  if command -v sudo >/dev/null 2>&1; then
+    if "$CONTAINER_RUNTIME" save "$IMAGE" | sudo -n k3s ctr images import -; then
+      echo "Imported: $IMAGE"
+      return 0
+    fi
   fi
   return 1
 }
