@@ -57,8 +57,8 @@
             ] ++ lib.optionals (rootDomain != null) [
               (_: { app.rootDomain = rootDomain; })
             ] ++ lib.optionals (imagePullSecret != null) [
-              (cfg: {
-                kubernetes.resources.deployments.${cfg.app.name}.spec.template.spec.imagePullSecrets = [
+              ({ config, ... }: {
+                kubernetes.resources.deployments.${config.app.name}.spec.template.spec.imagePullSecrets = [
                   { name = imagePullSecret; }
                 ];
               })
