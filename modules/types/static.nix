@@ -8,6 +8,7 @@ let
   };
   staticImage = "docker.io/library/nginx:1.27.4-alpine";
   staticNginxConf = builtins.readFile ../../ci/nginx-static.conf;
+  contentPvc = "${app.name}-content-${app.contentRevision}";
 in {
   config = mkIf (app.type == "static") {
     kubernetes.resources.deployments.${app.name} = {
@@ -50,7 +51,7 @@ in {
             volumes = [
               {
                 name = "content";
-                configMap.name = "${app.name}-content";
+                persistentVolumeClaim.claimName = contentPvc;
               }
               {
                 name = "nginx-config";
@@ -62,12 +63,19 @@ in {
       };
     };
 
-    kubernetes.resources.configMaps."${app.name}-content" = {
-      metadata.namespace = app.name;
-      data = app.staticFiles or {
-        "index.html" = "<html><body><h1>${app.name}</h1><p>Static site</p></body></html>";
+    kubernetes.resources.persistentVolumeClaims.${contentPvc} = {
+      metadata = {
+        namespace = app.name;
+        labels = {
+          "push.slopkit.dev/content" = "true";
+          "push.slopkit.dev/revision" = app.contentRevision;
+          "app.kubernetes.io/name" = app.name;
+        };
       };
-      binaryData = app.staticBinaryFiles or { };
+      spec = {
+        accessModes = [ "ReadWriteOnce" ];
+        resources.requests.storage = app.staticContent.size;
+      };
     };
 
     kubernetes.resources.configMaps."${app.name}-nginx" = {

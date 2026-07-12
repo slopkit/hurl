@@ -4,6 +4,6 @@
     type = "static";
     domain = null;
 
-    staticFiles."index.html" = "<h1>Hello World</h1>";
+    staticPaths = [ "index.html" ];
   };
 }

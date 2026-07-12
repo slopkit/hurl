@@ -334,6 +334,22 @@ validate_deploy_env() {
 
 validate_deploy_env
 
+CONTENT_REVISION="${CI_COMMIT_SHORT_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}"
+export CONTENT_REVISION
+
+is_static_deploy() {
+  grep -q 'type\s*=\s*"static"' "$DEPLOY_NIX"
+}
+
+finish_static_deploy() {
+  is_static_deploy || return 0
+  local push_dir="${PUSH_CLONE_DIR:-.push}"
+  # shellcheck source=populate-static-pvc.sh
+  . "${push_dir}/ci/populate-static-pvc.sh"
+  populate_static_content_pvc "$APP_NAME" "$APP_NAME" "$APP_DIR" "$CONTENT_REVISION" "$PUSH_FLAKE" "$DEPLOY_NIX_ABS"
+  kubectl rollout restart "deployment/${APP_NAME}" -n "$APP_NAME" >/dev/null 2>&1 || true
+}
+
 if [ -n "$IMAGE" ]; then
   PULL_SECRET_NIX=""
   if [ -n "${CI_REGISTRY:-}" ] || { [ -n "${REGISTRY_PULL_USER:-}" ] && [ -n "${REGISTRY_PULL_PASSWORD:-}" ]; }; then
@@ -356,6 +372,7 @@ else
     in pushFlake.lib.x86_64-linux.mkDeployNixWithRootDomain {
       deployNix = /. + \"${DEPLOY_NIX_ABS#/}\";
       rootDomain = \"${DEPLOY_ROOT_DOMAIN}\";
+      contentRevision = \"${CONTENT_REVISION}\";
     }
   " -o "$BUILD_DIR/result"
 fi
@@ -365,7 +382,7 @@ if [ -n "${KUBECONFIG:-}" ]; then
   echo "--- Applying manifests with local kubeconfig ---"
   ensure_registry_pull_secret
   apply_manifests
-  kubectl rollout restart "deployment/${APP_NAME}" -n "$APP_NAME" >/dev/null 2>&1 || true
+  finish_static_deploy
   echo ""
   echo "=== Deployment complete: $APP_NAME ==="
 elif [ -n "$VM_HOST" ]; then
@@ -391,9 +408,8 @@ elif [ -n "$VM_HOST" ]; then
       "rm -rf $remote_manifest_dir && mkdir -p $remote_manifest_dir && tar -C $remote_manifest_dir -xf - && $KUBECTL apply -f $remote_manifest_dir/"
   fi
 
-  if grep -q 'type\s*=\s*"static"' "$DEPLOY_NIX"; then
-    ssh "${SSH_OPTS[@]}" "$VM_HOST" \
-      "$KUBECTL rollout restart deployment/$APP_NAME -n $APP_NAME" >/dev/null 2>&1 || true
+  if is_static_deploy; then
+    finish_static_deploy
   fi
 
   refresh_vm_welcome

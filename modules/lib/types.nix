@@ -86,16 +86,24 @@ in {
       };
     };
 
-    staticFiles = mkOption {
-      type = types.attrsOf types.str;
-      default = { };
-      description = "Static text files for 'static' project type (key: filename, value: content)";
+    staticPaths = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      description = "Relative paths under the deploy.nix directory copied into a per-deploy PVC at apply time";
     };
 
-    staticBinaryFiles = mkOption {
-      type = types.attrsOf types.str;
-      default = { };
-      description = "Static binary files for 'static' project type (key: filename, value: base64-encoded content as a Nix string)";
+    contentRevision = mkOption {
+      type = types.str;
+      default = "dev";
+      description = "Deploy revision suffix for the static content PVC (set from CI_COMMIT_SHORT_SHA in deploy)";
+    };
+
+    staticContent = {
+      size = mkOption {
+        type = types.str;
+        default = "64Mi";
+        description = "PVC size for static site content";
+      };
     };
 
     env = mkOption {

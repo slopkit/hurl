@@ -51,7 +51,10 @@
         listDeployEnv = deployNix:
           (deployLib.callDeploy deployNix).app.env or { };
 
-        mkDeployNixWithImage = { deployNix, image, rootDomain ? null, imagePullSecret ? null }:
+        listStaticPaths = deployNix:
+          (deployLib.callDeploy deployNix).app.staticPaths or [ ];
+
+        mkDeployNixWithImage = { deployNix, image, rootDomain ? null, imagePullSecret ? null, contentRevision ? null }:
           mkAppPackage {
             inherit deployNix;
             extraModules = [
@@ -66,14 +69,19 @@
                   { name = imagePullSecret; }
                 ];
               })
+            ] ++ lib.optionals (contentRevision != null) [
+              (_: { app.contentRevision = contentRevision; })
             ];
           };
 
-        mkDeployNixWithRootDomain = { deployNix, rootDomain }:
+        mkDeployNixWithRootDomain = { deployNix, rootDomain, contentRevision ? "dev" }:
           mkAppPackage {
             inherit deployNix;
             extraModules = [
-              (_: { app.rootDomain = rootDomain; })
+              (_: {
+                app.rootDomain = rootDomain;
+                app.contentRevision = contentRevision;
+              })
             ];
           };
 
