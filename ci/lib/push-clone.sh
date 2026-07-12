@@ -22,6 +22,9 @@ clone_push_repo() {
     return 1
   }
   ref="${PUSH_REF:-main}"
+  if [ -z "$ref" ]; then
+    ref=main
+  fi
   rm -rf "$clone_dir"
   git clone --depth 1 --branch "$ref" "$url" "$clone_dir"
 }

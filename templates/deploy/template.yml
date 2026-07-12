@@ -41,11 +41,11 @@ spec:
         if [ ! -f "${clone_dir}/ci/gitlab-ci-before.sh" ]; then
           if [ -n "${PUSH_CLONE_URL:-}" ]; then
             rm -rf "$clone_dir"
-            git clone --depth 1 --branch "${PUSH_REF:-$[[ component.version ]]}" "${PUSH_CLONE_URL}" "$clone_dir"
+            git clone --depth 1 --branch "${PUSH_REF:-$[[ component.reference ]]}" "${PUSH_CLONE_URL}" "$clone_dir"
           elif [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
             project="${PUSH_PROJECT_PATH:-$[[ inputs.push_project_path ]]}"
             rm -rf "$clone_dir"
-            git clone --depth 1 --branch "${PUSH_REF:-$[[ component.version ]]}" \
+            git clone --depth 1 --branch "${PUSH_REF:-$[[ component.reference ]]}" \
               "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}.git" \
               "$clone_dir"
           else
@@ -80,7 +80,7 @@ spec:
     DEPLOY_NIX: $[[ inputs.deploy_nix ]]
     PUSH_ROOT_DOMAIN: $[[ inputs.push_root_domain ]]
     PUSH_PROJECT_PATH: $[[ inputs.push_project_path ]]
-    PUSH_REF: $[[ component.version ]]
+    PUSH_REF: $[[ component.reference ]]
     PUSH_CLONE_DIR: $[[ inputs.push_clone_dir ]]
     CONTAINER_RUNTIME: $[[ inputs.container_runtime ]]
     CONTAINER_PLATFORM: $[[ inputs.container_platform ]]
