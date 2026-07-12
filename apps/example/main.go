@@ -17,11 +17,6 @@ func main() {
 		fmt.Fprintf(w, "<h1>Hello from %s!</h1><p>Environment: %s</p>", "example", env)
 	})
 
-	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		fmt.Fprint(w, "ok")
-	})
-
 	fmt.Printf("Starting server on :%s (env: %s)\n", port, env)
 	http.ListenAndServe(":"+port, nil)
 }

@@ -4,10 +4,9 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
     kubenix.url = "github:hall/kubenix";
-    flake-utils.url = "github:numtide/flake-utils";
   };
 
-  outputs = inputs@{ self, nixpkgs, kubenix, flake-utils, ... }:
+  outputs = inputs@{ self, nixpkgs, kubenix, ... }:
     let
       system = "x86_64-linux";
       lib = nixpkgs.lib;

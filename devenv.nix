@@ -10,7 +10,6 @@ in
   packages = with pkgs; [
     kubectl
     inputs.kubenix.packages.${system}.default
-    gitlab-runner
     gitlab-ci-local
     podman
     openssh

@@ -1,8 +1,6 @@
 { config, pkgs, lib, ... }:
 
 let
-  domain = "apps.example.com";   # Change to your domain
-  email  = "admin@example.com";  # Change for Let's Encrypt
   token  = "CHANGE_ME_CLUSTER_TOKEN";
 
   coreManifests = ./core-manifests;
@@ -50,7 +48,6 @@ in {
     openssh.authorizedKeys.keys = [
       # Add your public key here
     ];
-    extraGroups = [ "docker" ];
   };
 
   # Allow deploy user to run kubectl

@@ -9,7 +9,6 @@ in {
     ./types
     ./postgres.nix
     ./ingress.nix
-    ./autodomain.nix
   ];
 
   config = mkIf (app ? name) {

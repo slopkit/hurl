@@ -47,7 +47,6 @@ EOF
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --keep-vm) KEEP_VM=1 ;;
     --stop-vm) KEEP_VM=0 ;;
     --rebuild-vm) FORCE_VM_REBUILD=1 ;;
     --skip-verify) SKIP_VERIFY=1 ;;
