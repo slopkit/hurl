@@ -228,27 +228,34 @@ ensure_registry_pull_secret() {
     || true
 }
 
-# App flakes fetch SlopKit Push as a git input (e.g. deployer.url). In CI we already
-# clone slopkit/push to .push — override the input so nix does not need git credentials.
-push_flake_input_args() {
-  local input_name="${PUSH_FLAKE_INPUT:-deployer}"
+# App flakes depend on SlopKit Push as a flake input. In CI we clone the matching
+# component version to .push — load that flake directly (override-input does not
+# apply to builtins.getFlake inside --expr).
+resolve_push_flake_path() {
   local clone_dir="${PUSH_CLONE_DIR:-.push}"
   if [ -f "${clone_dir}/flake.nix" ]; then
-    printf '%s\n' "--override-input" "$input_name" "path:$(realpath "$clone_dir")"
+    realpath "$clone_dir"
+    return 0
   fi
+  if [ -f "${REPO_ROOT}/flake.nix" ] && [ -f "${REPO_ROOT}/modules/ingress.nix" ]; then
+    realpath "$REPO_ROOT"
+    return 0
+  fi
+  echo "ERROR: No SlopKit Push flake found (${clone_dir} checkout missing?)" >&2
+  return 1
 }
 
 if [ -n "$IMAGE" ]; then
   DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
+  PUSH_FLAKE="$(resolve_push_flake_path)" || exit 1
   PULL_SECRET_NIX=""
   if [ -n "${CI_REGISTRY:-}" ] || { [ -n "${REGISTRY_PULL_USER:-}" ] && [ -n "${REGISTRY_PULL_PASSWORD:-}" ]; }; then
     PULL_SECRET_NIX="imagePullSecret = \"gitlab-registry\";"
   fi
-  mapfile -t PUSH_FLAKE_ARGS < <(push_flake_input_args)
-  nix build --impure "${PUSH_FLAKE_ARGS[@]}" --expr "
+  nix build --impure --expr "
     let
-      flake = builtins.getFlake \"${REPO_ROOT}\";
-    in flake.lib.x86_64-linux.mkDeployNixWithImage {
+      pushFlake = builtins.getFlake \"${PUSH_FLAKE}\";
+    in pushFlake.lib.x86_64-linux.mkDeployNixWithImage {
       deployNix = /. + \"${DEPLOY_NIX_ABS#/}\";
       image = \"${IMAGE}\";
       rootDomain = \"${DEPLOY_ROOT_DOMAIN}\";
@@ -257,11 +264,11 @@ if [ -n "$IMAGE" ]; then
   " -o "$BUILD_DIR/result"
 else
   DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
-  mapfile -t PUSH_FLAKE_ARGS < <(push_flake_input_args)
-  nix build --impure "${PUSH_FLAKE_ARGS[@]}" --expr "
+  PUSH_FLAKE="$(resolve_push_flake_path)" || exit 1
+  nix build --impure --expr "
     let
-      flake = builtins.getFlake \"${REPO_ROOT}\";
-    in flake.lib.x86_64-linux.mkDeployNixWithRootDomain {
+      pushFlake = builtins.getFlake \"${PUSH_FLAKE}\";
+    in pushFlake.lib.x86_64-linux.mkDeployNixWithRootDomain {
       deployNix = /. + \"${DEPLOY_NIX_ABS#/}\";
       rootDomain = \"${DEPLOY_ROOT_DOMAIN}\";
     }
