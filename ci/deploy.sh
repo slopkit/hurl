@@ -187,41 +187,111 @@ apply_manifests() {
   kubectl apply -f "$manifest"
 }
 
+registry_host() {
+  local url="${1:-${CI_REGISTRY:-}}"
+  printf '%s' "${url%%/*}"
+}
+
+resolve_registry_pull_credentials() {
+  if [ -n "${REGISTRY_PULL_USER:-}" ] && [ -n "${REGISTRY_PULL_PASSWORD:-}" ]; then
+    REGISTRY_PULL_SERVER="${REGISTRY_PULL_SERVER:-$(registry_host "${CI_REGISTRY:-}")}"
+    return 0
+  fi
+  if [ -n "${CI_REGISTRY:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ]; then
+    echo "WARNING: REGISTRY_PULL_USER/REGISTRY_PULL_PASSWORD not set; using CI job token." >&2
+    echo "Job tokens expire when the pipeline finishes — set a deploy token on the slopkit group." >&2
+    REGISTRY_PULL_USER="${CI_REGISTRY_USER:-gitlab-ci-token}"
+    REGISTRY_PULL_PASSWORD="$CI_REGISTRY_PASSWORD"
+    REGISTRY_PULL_SERVER="$(registry_host "$CI_REGISTRY")"
+    return 0
+  fi
+  return 1
+}
+
 ensure_registry_pull_secret() {
-  [ -n "${CI_REGISTRY:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ] || return 0
+  resolve_registry_pull_credentials || return 0
   command -v kubectl >/dev/null 2>&1 || return 0
 
   echo ""
   echo "--- Ensuring registry pull secret in namespace $APP_NAME ---"
   kubectl create namespace "$APP_NAME" --dry-run=client -o yaml | kubectl apply -f -
   kubectl create secret docker-registry gitlab-registry \
-    --docker-server="$CI_REGISTRY" \
-    --docker-username="${CI_REGISTRY_USER:-gitlab-ci-token}" \
-    --docker-password="$CI_REGISTRY_PASSWORD" \
+    --docker-server="$REGISTRY_PULL_SERVER" \
+    --docker-username="$REGISTRY_PULL_USER" \
+    --docker-password="$REGISTRY_PULL_PASSWORD" \
     -n "$APP_NAME" --dry-run=client -o yaml | kubectl apply -f -
+  kubectl patch serviceaccount default -n "$APP_NAME" \
+    -p '{"imagePullSecrets":[{"name":"gitlab-registry"}]}' 2>/dev/null \
+    || kubectl patch serviceaccount default -n "$APP_NAME" \
+    --type=json \
+    -p='[{"op":"add","path":"/imagePullSecrets/-","value":{"name":"gitlab-registry"}}]' 2>/dev/null \
+    || true
 }
 
-# App flakes fetch SlopKit Push as a git input (e.g. deployer.url). In CI we already
-# clone slopkit/push to .push — override the input so nix does not need git credentials.
-push_flake_input_args() {
-  local input_name="${PUSH_FLAKE_INPUT:-deployer}"
+# App flakes depend on SlopKit Push as a flake input. In CI we clone the matching
+# component version to .push and load that flake directly for manifest generation.
+resolve_push_flake_path() {
   local clone_dir="${PUSH_CLONE_DIR:-.push}"
   if [ -f "${clone_dir}/flake.nix" ]; then
-    printf '%s\n' "--override-input" "$input_name" "path:$(realpath "$clone_dir")"
+    realpath "$clone_dir"
+    return 0
   fi
+  if [ -f "${REPO_ROOT}/flake.nix" ] && [ -f "${REPO_ROOT}/modules/ingress.nix" ]; then
+    realpath "$REPO_ROOT"
+    return 0
+  fi
+  echo "ERROR: No SlopKit Push flake found (${clone_dir} checkout missing?)" >&2
+  return 1
 }
 
-if [ -n "$IMAGE" ]; then
+validate_deploy_env() {
   DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
+  PUSH_FLAKE="$(resolve_push_flake_path)" || exit 1
+
+  local env_json empty=()
+  env_json="$(nix eval --impure --json --expr "
+    let
+      pushFlake = builtins.getFlake \"${PUSH_FLAKE}\";
+    in pushFlake.lib.x86_64-linux.listDeployEnv (/. + \"${DEPLOY_NIX_ABS#/}\")
+  ")" || {
+    echo "ERROR: failed to evaluate app.env from $DEPLOY_NIX" >&2
+    exit 1
+  }
+
+  while read -r key; do
+    local value
+    value="$(jq -r --arg k "$key" '.[$k]' <<<"$env_json")"
+    if [ -z "$value" ]; then
+      empty+=("$key")
+    fi
+  done < <(jq -r 'keys[]' <<<"$env_json")
+
+  if [ "${#empty[@]}" -gt 0 ]; then
+    echo "ERROR: empty app.env values (set GitLab CI/CD variables for variables.* refs):" >&2
+    printf '  - %s\n' "${empty[@]}" >&2
+    exit 1
+  fi
+
+  local count
+  count="$(jq 'length' <<<"$env_json")"
+  if [ "$count" -gt 0 ]; then
+    echo "--- Environment: ${count} variable(s) → Kubernetes Secret ---"
+  fi
+
+  export DEPLOY_NIX_ABS PUSH_FLAKE
+}
+
+validate_deploy_env
+
+if [ -n "$IMAGE" ]; then
   PULL_SECRET_NIX=""
-  if [ -n "${CI_REGISTRY:-}" ]; then
+  if [ -n "${CI_REGISTRY:-}" ] || { [ -n "${REGISTRY_PULL_USER:-}" ] && [ -n "${REGISTRY_PULL_PASSWORD:-}" ]; }; then
     PULL_SECRET_NIX="imagePullSecret = \"gitlab-registry\";"
   fi
-  mapfile -t PUSH_FLAKE_ARGS < <(push_flake_input_args)
-  nix build --impure "${PUSH_FLAKE_ARGS[@]}" --expr "
+  nix build --impure --expr "
     let
-      flake = builtins.getFlake \"${REPO_ROOT}\";
-    in flake.lib.x86_64-linux.mkDeployNixWithImage {
+      pushFlake = builtins.getFlake \"${PUSH_FLAKE}\";
+    in pushFlake.lib.x86_64-linux.mkDeployNixWithImage {
       deployNix = /. + \"${DEPLOY_NIX_ABS#/}\";
       image = \"${IMAGE}\";
       rootDomain = \"${DEPLOY_ROOT_DOMAIN}\";
@@ -229,12 +299,10 @@ if [ -n "$IMAGE" ]; then
     }
   " -o "$BUILD_DIR/result"
 else
-  DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
-  mapfile -t PUSH_FLAKE_ARGS < <(push_flake_input_args)
-  nix build --impure "${PUSH_FLAKE_ARGS[@]}" --expr "
+  nix build --impure --expr "
     let
-      flake = builtins.getFlake \"${REPO_ROOT}\";
-    in flake.lib.x86_64-linux.mkDeployNixWithRootDomain {
+      pushFlake = builtins.getFlake \"${PUSH_FLAKE}\";
+    in pushFlake.lib.x86_64-linux.mkDeployNixWithRootDomain {
       deployNix = /. + \"${DEPLOY_NIX_ABS#/}\";
       rootDomain = \"${DEPLOY_ROOT_DOMAIN}\";
     }
@@ -246,6 +314,7 @@ if [ -n "${KUBECONFIG:-}" ]; then
   echo "--- Applying manifests with local kubeconfig ---"
   ensure_registry_pull_secret
   apply_manifests
+  kubectl rollout restart "deployment/${APP_NAME}" -n "$APP_NAME" >/dev/null 2>&1 || true
   echo ""
   echo "=== Deployment complete: $APP_NAME ==="
 elif [ -n "$VM_HOST" ]; then

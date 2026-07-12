@@ -5,7 +5,7 @@
 # App repos use the CI/CD catalog component:
 #
 #   include:
-#     - component: $CI_SERVER_FQDN/slopkit/push/deploy@1.0.0
+#     - component: $CI_SERVER_FQDN/slopkit/push/deploy@1.0.5
 #       inputs:
 #         deploy_nix: deploy.nix
 #
@@ -29,7 +29,11 @@
 #   PUSH_REF                 SlopKit Push git ref (default: main)
 #   PUSH_CLONE_DIR           Checkout directory (default: .push)
 #   PUSH_CLONE_URL           Full git URL override when not using CI_JOB_TOKEN
-#   PUSH_FLAKE_INPUT         Flake input name for SlopKit Push (default: deployer)
+#   REGISTRY_PULL_USER       Deploy token username for k8s imagePullSecrets (group CI var)
+#   REGISTRY_PULL_PASSWORD   Deploy token password for k8s imagePullSecrets (group CI var)
+#   REGISTRY_PULL_SERVER     Registry host override (default: CI_REGISTRY host)
+#
+# deploy.nix: plain attrset or { variables, ... }: — variables.* in app.env → Kubernetes Secret
 #
 # The importing project must provide flake.nix (inputs push) and deploy.nix.
 

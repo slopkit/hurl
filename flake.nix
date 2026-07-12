@@ -12,6 +12,7 @@
     let
       system = "x86_64-linux";
       lib = nixpkgs.lib;
+      deployLib = import ./lib/normalize-deploy.nix { inherit lib; };
 
       mkAppEval = { deployNix, extraModules ? [ ] }:
         kubenix.evalModules.${system} {
@@ -19,7 +20,7 @@
             imports = [
               kubenix.modules.k8s
               ./modules
-              deployNix
+              (deployLib.callDeploy deployNix)
             ] ++ extraModules;
           };
         };
@@ -46,6 +47,9 @@
       lib.${system} = {
         inherit mkAppEval mkAppPackage;
         mkDeployNix = deployNix: mkAppPackage { inherit deployNix; };
+
+        listDeployEnv = deployNix:
+          (deployLib.callDeploy deployNix).app.env or { };
 
         mkDeployNixWithImage = { deployNix, image, rootDomain ? null, imagePullSecret ? null }:
           mkAppPackage {

@@ -3,6 +3,9 @@
 let
   app = config.app;
   inherit (lib) mkIf optional;
+  envFrom = lib.optional (app.env != { }) {
+    secretRef.name = "${app.name}-env";
+  };
   image = if app.build.image != "" then app.build.image else "${app.registry}/${app.name}:latest";
 in {
   config = mkIf (app.type == "dockerfile") {
@@ -18,9 +21,7 @@ in {
               inherit image;
               imagePullPolicy = "IfNotPresent";
               ports = [{ containerPort = 80; protocol = "TCP"; }];
-              envFrom = [{
-                configMapRef.name = "${app.name}-env";
-              }];
+              inherit envFrom;
               resources = {
                 requests = {
                   cpu = app.resources.cpu;

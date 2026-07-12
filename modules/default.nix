@@ -7,6 +7,7 @@ in {
   imports = [
     ./lib/types.nix
     ./types
+    ./env.nix
     ./postgres.nix
     ./ingress.nix
   ];
@@ -27,11 +28,6 @@ in {
           protocol = "TCP";
         }];
       };
-    };
-
-    kubernetes.resources.configMaps."${app.name}-env" = {
-      metadata.namespace = app.name;
-      data = app.env;
     };
   };
 }

@@ -89,7 +89,23 @@ in {
     env = mkOption {
       type = types.attrsOf types.str;
       default = { };
-      description = "Environment variables passed to the container";
+      description = ''
+        Container environment variables (Kubernetes Secret).
+
+        Reference GitLab CI/CD values as `variables.VAR_NAME` when deploy.nix is
+        `{ variables, ... }:`; Push discovers required names from those references.
+        Plain attrsets work for static apps with no CI variables:
+
+        ```nix
+        { variables, ... }:
+        {
+          app.env = {
+            PORT = "80";
+            ADMIN_ENCRYPTION_KEY = variables.ADMIN_ENCRYPTION_KEY;
+          };
+        }
+        ```
+      '';
     };
 
     resources = {

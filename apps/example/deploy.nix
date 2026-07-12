@@ -1,3 +1,4 @@
+{ variables, ... }:
 {
   app = {
     name = "example";
@@ -14,6 +15,7 @@
     env = {
       APP_ENV = "production";
       HELLO = "world";
+      # EXAMPLE_SECRET = variables.EXAMPLE_SECRET;
     };
 
     resources = {

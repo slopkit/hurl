@@ -3,7 +3,9 @@
 let
   app = config.app;
   inherit (lib) mkIf;
-  # Explicit tag; deploy.sh pre-pulls this with --platform linux/amd64 for the test VM.
+  envFrom = lib.optional (app.env != { }) {
+    secretRef.name = "${app.name}-env";
+  };
   staticImage = "docker.io/library/nginx:1.27.4-alpine";
 in {
   config = mkIf (app.type == "static") {
@@ -19,9 +21,7 @@ in {
               image = staticImage;
               imagePullPolicy = "IfNotPresent";
               ports = [{ containerPort = 80; protocol = "TCP"; }];
-              envFrom = [{
-                configMapRef.name = "${app.name}-env";
-              }];
+              inherit envFrom;
               volumeMounts = [{
                 name = "content";
                 mountPath = "/usr/share/nginx/html";
