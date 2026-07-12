@@ -73,6 +73,40 @@ import_image_to_vm() {
   import_via "$VM_HOST" "sudo -n k3s ctr images import -"
 }
 
+can_import_image_locally() {
+  command -v kubectl >/dev/null 2>&1 || return 1
+  if [ -n "${KUBECONFIG:-}" ] && [ -r "${KUBECONFIG}" ]; then
+    return 0
+  fi
+  if [ -r /etc/rancher/k3s/k3s.yaml ]; then
+    return 0
+  fi
+  return 1
+}
+
+import_image_locally() {
+  echo "--- Importing image directly into local k3s ---"
+  if "$CONTAINER_RUNTIME" save "$IMAGE" | sudo -n k3s ctr images import -; then
+    echo "Imported: $IMAGE"
+    return 0
+  fi
+  return 1
+}
+
+import_image_after_push_failure() {
+  echo "Push failed; importing image directly into the cluster..."
+  if [ -n "$VM_HOST" ]; then
+    import_image_to_vm
+    return 0
+  fi
+  if can_import_image_locally; then
+    import_image_locally
+    return 0
+  fi
+  echo "ERROR: image push failed and no VM host was provided for image import"
+  exit 1
+}
+
 resolve_root_domain() {
   if [ -n "${PUSH_ROOT_DOMAIN:-}" ]; then
     printf '%s' "$PUSH_ROOT_DOMAIN"
@@ -162,15 +196,7 @@ if grep -q 'type\s*=\s*"dockerfile"' "$DEPLOY_NIX"; then
     exit 1
   fi
   "$CONTAINER_RUNTIME" tag "$IMAGE" "$IMAGE_LATEST"
-  "$CONTAINER_RUNTIME" push "$IMAGE" || {
-    echo "Push failed; importing image directly into the cluster VM..."
-    if [ -n "$VM_HOST" ]; then
-      import_image_to_vm
-    else
-      echo "ERROR: image push failed and no VM host was provided for image import"
-      exit 1
-    fi
-  }
+  "$CONTAINER_RUNTIME" push "$IMAGE" || import_image_after_push_failure
   "$CONTAINER_RUNTIME" push "$IMAGE_LATEST" 2>/dev/null || true
 
   echo "Image ready: $IMAGE"

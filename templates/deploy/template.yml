@@ -1,11 +1,6 @@
 # SlopKit Push deploy component — Nix + Kubenix + k3s on the omega shell runner.
 #
-# Optional CI/CD variables on the consuming project or slopkit group:
-#   REGISTRY_PULL_USER / REGISTRY_PULL_PASSWORD — deploy token (read_registry) for k8s pulls
-#   (CI job tokens expire; do not rely on them for imagePullSecrets)
-#
-# deploy.nix: plain attrset or { variables, ... }: — variables.* in app.env → Kubernetes Secret
-#
+# Consumes a flake.nix (inputs push) and deploy.nix from the importing project.
 spec:
   component: [version, reference]
   inputs:
@@ -38,12 +33,6 @@ spec:
   extends: .push:shell
   before_script:
     - |
-      push_ref="${PUSH_REF:-$[[ component.version ]]}"
-      if [ -z "$push_ref" ]; then
-        push_ref=main
-      fi
-      export PUSH_REF="$push_ref"
-
       if [ -f ci/gitlab-ci-before.sh ]; then
         # shellcheck source=ci/gitlab-ci-before.sh
         . ci/gitlab-ci-before.sh
@@ -52,11 +41,11 @@ spec:
         if [ ! -f "${clone_dir}/ci/gitlab-ci-before.sh" ]; then
           if [ -n "${PUSH_CLONE_URL:-}" ]; then
             rm -rf "$clone_dir"
-            git clone --depth 1 --branch "$push_ref" "${PUSH_CLONE_URL}" "$clone_dir"
+            git clone --depth 1 --branch "${PUSH_REF:-$[[ component.version ]]}" "${PUSH_CLONE_URL}" "$clone_dir"
           elif [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
             project="${PUSH_PROJECT_PATH:-$[[ inputs.push_project_path ]]}"
             rm -rf "$clone_dir"
-            git clone --depth 1 --branch "$push_ref" \
+            git clone --depth 1 --branch "${PUSH_REF:-$[[ component.version ]]}" \
               "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}.git" \
               "$clone_dir"
           else
@@ -74,7 +63,12 @@ spec:
   before_script:
     - !reference [.push:ci-before, before_script]
     - |
-      if [ -n "${CI_REGISTRY:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ]; then
+      clone_dir="${PUSH_CLONE_DIR:-$[[ inputs.push_clone_dir ]]}"
+      if [ -f "${clone_dir}/ci/registry-login.sh" ]; then
+        # shellcheck source=/dev/null
+        . "${clone_dir}/ci/registry-login.sh"
+        login_container_registry
+      elif [ -n "${CI_REGISTRY:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ]; then
         echo "$CI_REGISTRY_PASSWORD" | podman login -u "${CI_REGISTRY_USER:-gitlab-ci-token}" \
           --password-stdin "$CI_REGISTRY"
       fi
@@ -86,6 +80,7 @@ spec:
     DEPLOY_NIX: $[[ inputs.deploy_nix ]]
     PUSH_ROOT_DOMAIN: $[[ inputs.push_root_domain ]]
     PUSH_PROJECT_PATH: $[[ inputs.push_project_path ]]
+    PUSH_REF: $[[ component.version ]]
     PUSH_CLONE_DIR: $[[ inputs.push_clone_dir ]]
     CONTAINER_RUNTIME: $[[ inputs.container_runtime ]]
     CONTAINER_PLATFORM: $[[ inputs.container_platform ]]
