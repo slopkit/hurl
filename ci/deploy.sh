@@ -116,6 +116,24 @@ print_vm_welcome() {
   ssh "${ssh_opts[@]}" "$VM_HOST" "cat /run/issue 2>/dev/null || cat /etc/issue" 2>/dev/null || true
 }
 
+prepare_nginx_static_config() {
+  local dockerfile_path="$1"
+  local push_dir="${PUSH_CLONE_DIR:-.push}"
+
+  if ! grep -qiE 'FROM[[:space:]]+nginx' "$dockerfile_path" 2>/dev/null; then
+    return 0
+  fi
+
+  local nginx_conf="$push_dir/ci/nginx-static.conf"
+  if [ ! -f "$nginx_conf" ]; then
+    echo "WARNING: nginx-based Dockerfile but $nginx_conf not found; using stock nginx config" >&2
+    return 0
+  fi
+
+  cp "$nginx_conf" "$REPO_ROOT/.push-nginx-default.conf"
+  echo "  nginx config: $nginx_conf"
+}
+
 IMAGE=""
 if grep -q 'type\s*=\s*"dockerfile"' "$DEPLOY_NIX"; then
   REGISTRY="${DOCKER_REGISTRY:-ghcr.io/push}"
@@ -131,11 +149,18 @@ if grep -q 'type\s*=\s*"dockerfile"' "$DEPLOY_NIX"; then
     DOCKERFILE=$(grep -oP 'dockerfile\s*=\s*"\K[^"]+' "$DEPLOY_NIX" || echo "Dockerfile")
   fi
 
+  prepare_nginx_static_config "$APP_DIR/$DOCKERFILE"
+
+  build_ok=1
   "$CONTAINER_RUNTIME" build \
     --platform "$CONTAINER_PLATFORM" \
     --build-arg "TARGETOS=${CONTAINER_PLATFORM%%/*}" \
     --build-arg "TARGETARCH=${CONTAINER_PLATFORM#*/}" \
-    -t "$IMAGE" -f "$APP_DIR/$DOCKERFILE" "$APP_DIR"
+    -t "$IMAGE" -f "$APP_DIR/$DOCKERFILE" "$APP_DIR" || build_ok=0
+  rm -f "$REPO_ROOT/.push-nginx-default.conf"
+  if [ "$build_ok" -ne 1 ]; then
+    exit 1
+  fi
   "$CONTAINER_RUNTIME" tag "$IMAGE" "$IMAGE_LATEST"
   "$CONTAINER_RUNTIME" push "$IMAGE" || {
     echo "Push failed; importing image directly into the cluster VM..."
