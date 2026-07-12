@@ -1,6 +1,9 @@
 # SlopKit Push deploy component — Nix + Kubenix + k3s on the omega shell runner.
 #
-# Consumes a flake.nix (inputs push) and deploy.nix from the importing project.
+# Optional CI/CD variables on the consuming project or slopkit group:
+#   REGISTRY_PULL_USER / REGISTRY_PULL_PASSWORD — deploy token (read_registry) for k8s pulls
+#   (CI job tokens expire; do not rely on them for imagePullSecrets)
+#
 spec:
   component: [version, reference]
   inputs:

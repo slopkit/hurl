@@ -27,6 +27,8 @@ Deploy target (pick one in the consuming project):
 - **SSH**: `DEPLOY_HOST` + `DEPLOY_SSH_PRIVATE_KEY` / `DEPLOY_SSH_KEY`
 - **Explicit**: `KUBECONFIG` or `DEPLOY_KUBECONFIG` CI variable
 
+Set **`REGISTRY_PULL_USER`** and **`REGISTRY_PULL_PASSWORD`** (deploy token with `read_registry`) on the `slopkit` group so Kubernetes can pull private images after the pipeline finishes. CI job tokens expire when the job ends.
+
 See the [deploy component page](https://gitlab.techtailors.net/explore/catalog/slopkit/push) for all inputs.
 
 ## Local development
