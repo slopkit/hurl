@@ -16,7 +16,7 @@
 #     extends: .push:deploy
 #
 # Deploy target (pick one):
-#   • Host k3s: /etc/rancher/k3s/k3s.yaml on omega (default when runner is the k3s host)
+#   • Host k3s: /etc/rancher/k3s/k3s.yaml on omega (default when runner is the k3s host); gitlab-runner reads $HOME/.kube/config
 #   • SSH: DEPLOY_HOST + DEPLOY_SSH_KEY / DEPLOY_SSH_PRIVATE_KEY
 #   • Explicit: KUBECONFIG or DEPLOY_KUBECONFIG (file CI variable)
 #

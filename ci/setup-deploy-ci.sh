@@ -57,9 +57,23 @@ setup_explicit_kubeconfig() {
 
 setup_host_kubeconfig() {
   # Default when the shell runner is the k3s host (e.g. omega).
-  if [ -f /etc/rancher/k3s/k3s.yaml ]; then
-    export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+  local src="/etc/rancher/k3s/k3s.yaml"
+  local user_config="${HOME}/.kube/config"
+
+  if [ -r "${user_config}" ]; then
+    export KUBECONFIG="${user_config}"
     return 0
+  fi
+
+  if [ -r "${src}" ]; then
+    export KUBECONFIG="${src}"
+    return 0
+  fi
+
+  if [ -f "${src}" ] || [ -f "${user_config}" ]; then
+    echo "ERROR: k3s kubeconfig exists but is not readable by $(id -un)." >&2
+    echo "Install a copy under ${user_config} or grant read access to ${src}." >&2
+    return 1
   fi
 
   setup_in_cluster_kubeconfig
