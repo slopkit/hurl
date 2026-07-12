@@ -67,7 +67,7 @@ in {
       data = app.staticFiles or {
         "index.html" = "<html><body><h1>${app.name}</h1><p>Static site</p></body></html>";
       };
-      binaryData = lib.mapAttrs (_: v: builtins.toBase64 v) (app.staticBinaryFiles or { });
+      binaryData = app.staticBinaryFiles or { };
     };
 
     kubernetes.resources.configMaps."${app.name}-nginx" = {

@@ -95,7 +95,7 @@ in {
     staticBinaryFiles = mkOption {
       type = types.attrsOf types.str;
       default = { };
-      description = "Static binary files for 'static' project type (key: filename, value: raw bytes from builtins.readFile)";
+      description = "Static binary files for 'static' project type (key: filename, value: base64-encoded content as a Nix string)";
     };
 
     env = mkOption {
