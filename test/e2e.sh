@@ -17,7 +17,7 @@ Usage: ./test/e2e.sh [options]
 End-to-end test:
   1. Build the NixOS k3s VM image when outdated (or with --rebuild-vm)
   2. Boot the VM
-  3. Run the GitLab CI deploy job via gitlab-ci-local (podman executor)
+  3. Run the GitLab CI deploy job via gitlab-ci-local (shell executor)
   4. Verify each deployed app responds over HTTP
 
 By default deploys both example apps (dockerfile + static). Set DEPLOY_NIX to run one app only.

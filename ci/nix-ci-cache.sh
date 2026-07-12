@@ -1,5 +1,5 @@
 # Nix CI helpers for the omega shell runner (native /nix/store).
-# Build jobs use tags: [nix]; deploy jobs stay on the k8s docker runner.
+# All CI jobs use tags: [nix] on the shell runner.
 
 NIX_CI_SUBSTITUTERS="${NIX_CI_SUBSTITUTERS:-https://cache.nixos.org}"
 

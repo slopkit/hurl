@@ -42,7 +42,7 @@ setup_in_cluster_kubeconfig() {
   export KUBECONFIG="$kubeconfig"
 }
 
-setup_kubeconfig() {
+setup_explicit_kubeconfig() {
   if [ -n "${KUBECONFIG:-}" ] && [ -f "${KUBECONFIG}" ]; then
     return 0
   fi
@@ -52,7 +52,11 @@ setup_kubeconfig() {
     return 0
   fi
 
-  # Runner with host k3s kubeconfig bind-mounted into the job container.
+  return 1
+}
+
+setup_host_kubeconfig() {
+  # Default when the shell runner is the k3s host (e.g. omega).
   if [ -f /etc/rancher/k3s/k3s.yaml ]; then
     export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
     return 0
@@ -102,10 +106,19 @@ require_remote_config() {
 resolve_deploy_script
 export DEPLOYER_SCRIPT
 
-if setup_kubeconfig; then
+if setup_explicit_kubeconfig; then
+  echo "Using kubeconfig: ${KUBECONFIG}"
+elif [ -n "${DEPLOY_HOST:-}" ]; then
+  setup_ssh_key || {
+    echo "ERROR: DEPLOY_HOST is set but no SSH key (DEPLOY_SSH_PRIVATE_KEY / DEPLOY_SSH_KEY)" >&2
+    exit 1
+  }
+  echo "Using SSH deploy target: ${DEPLOY_HOST}"
+elif setup_host_kubeconfig; then
   echo "Using kubeconfig: ${KUBECONFIG}"
 elif setup_ssh_key; then
   require_remote_config
+  echo "Using SSH deploy target: ${DEPLOY_HOST}"
 else
   echo "ERROR: No deploy target (kubeconfig or DEPLOY_HOST + SSH key)" >&2
   exit 1
