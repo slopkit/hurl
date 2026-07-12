@@ -14,6 +14,14 @@ push_git_url() {
   return 1
 }
 
+push_clone_ref() {
+  local ref="${PUSH_REF:-main}"
+  if [ -z "$ref" ]; then
+    ref=main
+  fi
+  printf '%s\n' "$ref"
+}
+
 clone_push_repo() {
   local clone_dir="${1:-${PUSH_CLONE_DIR:-.push}}"
   local url ref
@@ -21,7 +29,7 @@ clone_push_repo() {
     echo "ERROR: Cannot clone SlopKit Push (set PUSH_CLONE_URL or run in GitLab CI)" >&2
     return 1
   }
-  ref="${PUSH_REF:-main}"
+  ref="$(push_clone_ref)"
   rm -rf "$clone_dir"
   git clone --depth 1 --branch "$ref" "$url" "$clone_dir"
 }
