@@ -89,7 +89,13 @@ in {
     staticFiles = mkOption {
       type = types.attrsOf types.str;
       default = { };
-      description = "Static files for 'static' project type (key: filename, value: content)";
+      description = "Static text files for 'static' project type (key: filename, value: content)";
+    };
+
+    staticBinaryFiles = mkOption {
+      type = types.attrsOf types.str;
+      default = { };
+      description = "Static binary files for 'static' project type (key: filename, value: raw bytes from builtins.readFile)";
     };
 
     env = mkOption {
