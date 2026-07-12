@@ -14,7 +14,7 @@ in {
           "traefik.ingress.kubernetes.io/router.entrypoints" =
             if localDev then "web" else "websecure";
         } // lib.optionalAttrs (!localDev) {
-          "cert-manager.io/cluster-issuer" = "letsencrypt-prod";
+          "cert-manager.io/cluster-issuer" = "default";
         };
       };
       spec = {
