@@ -81,7 +81,7 @@ in {
         spec = {
           accessModes = [ "ReadWriteOnce" ];
           resources.requests.storage = app.staticContent.size;
-          storageClassName = "fast-essential";
+          storageClassName = "fast-essential-immediate";
         };
       };
 
