@@ -166,7 +166,8 @@ print_vm_welcome() {
 
 prepare_nginx_static_config() {
   local dockerfile_path="$1"
-  local push_dir="${PUSH_CLONE_DIR:-.push}"
+  local push_dir
+  push_dir="$(resolve_push_flake_path 2>/dev/null || echo "${PUSH_FLAKE:-${PUSH_CLONE_DIR:-.push}}")"
 
   if ! grep -qiE 'FROM[[:space:]]+nginx' "$dockerfile_path" 2>/dev/null; then
     return 0
@@ -380,7 +381,8 @@ is_static_deploy() {
 
 finish_static_deploy() {
   is_static_deploy || return 0
-  local push_dir="${PUSH_CLONE_DIR:-.push}"
+  local push_dir
+  push_dir="$(resolve_push_flake_path 2>/dev/null || echo "${PUSH_FLAKE:-${PUSH_CLONE_DIR:-.push}}")"
   # shellcheck source=populate-static-pvc.sh
   . "${push_dir}/ci/populate-static-pvc.sh"
   populate_static_content_pvc "$APP_NAME" "$APP_NAME" "$APP_DIR" "$CONTENT_REVISION" "$PUSH_FLAKE" "$DEPLOY_NIX_ABS"
