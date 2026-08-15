@@ -129,6 +129,7 @@ in {
           spec = {
             accessModes = [ "ReadWriteOnce" ];
             resources.requests.storage = component.storage.size;
+            storageClassName = "fast-essential";
           };
         };
       }) effectiveComponents;
