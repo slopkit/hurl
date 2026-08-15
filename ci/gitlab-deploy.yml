@@ -1,6 +1,7 @@
 # Reusable GitLab CI deploy configuration for SlopKit Push (Nix + k3s).
 #
-# All jobs run on the omega shell runner (tag: nix) with host nix/podman/kubectl.
+# Build jobs use tag nix (omega or discworld). Deploy jobs also require k8s
+# (omega nix runner, which has host kubectl to the cluster).
 #
 # App repos use the CI/CD catalog component:
 #
@@ -98,6 +99,7 @@ variables:
 
 .push:deploy:
   extends: .push:setup
+  tags: [nix, k8s]
   stage: deploy
   script:
     - |

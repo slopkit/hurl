@@ -1,4 +1,4 @@
-# SlopKit Push deploy component — Nix + Kubenix + k3s on the omega shell runner.
+# SlopKit Push deploy component — Nix + Kubenix + k3s (tags: nix, k8s).
 #
 # Consumes a flake.nix (inputs push) and deploy.nix from the importing project.
 spec:
@@ -75,6 +75,7 @@ spec:
 
 .push:deploy:
   extends: .push:setup
+  tags: [nix, k8s]
   stage: $[[ inputs.stage ]]
   variables:
     DEPLOY_NIX: $[[ inputs.deploy_nix ]]

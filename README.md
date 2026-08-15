@@ -8,7 +8,7 @@ This project publishes reusable GitLab CI/CD components from the [CI/CD catalog]
 
 ### deploy
 
-Deploy an app to k3s using the omega shell runner (`tags: [nix]`). The consuming project must provide `flake.nix` (with a `push` input) and `deploy.nix`.
+Deploy an app to k3s using the omega shell runner (`tags: [nix, k8s]`). The consuming project must provide `flake.nix` (with a `push` input) and `deploy.nix`.
 
 ```yaml
 include:

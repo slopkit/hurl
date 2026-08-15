@@ -1,5 +1,5 @@
 # Nix CI helpers for the omega shell runner (native /nix/store).
-# All CI jobs use tags: [nix] on the shell runner.
+# Build jobs use tags: [nix]. Deploy jobs use tags: [nix, k8s].
 
 NIX_CI_SUBSTITUTERS="${NIX_CI_SUBSTITUTERS:-https://cache.nixos.org}"
 
