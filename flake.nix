@@ -4,11 +4,19 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
     kubenix.url = "github:hall/kubenix";
-    server-vm.url = "path:./server-vm";
-    server-vm.inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = inputs@{ self, nixpkgs, kubenix, server-vm, ... }:
+  outputs = inputs@{ self, nixpkgs, kubenix, ... }:
+    let
+      # Server VM is a separate flake inside the repo; importing via
+      # builtins.getFlake avoids a mutable path lock in the main
+      # flake.lock (Lix 2.95 errors on `path:./server-vm` with
+      # `locked: {path,type}` and no narHash).
+      server-vm =
+        if builtins.pathExists ./server-vm/flake.nix
+        then builtins.getFlake "path:./server-vm"
+        else { packages.x86_64-linux = { }; };
+    in
     let
       system = "x86_64-linux";
       lib = nixpkgs.lib;

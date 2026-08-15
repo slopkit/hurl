@@ -1,9 +1,7 @@
 { lib, config, ... }:
 
 let
-  app = config.app;
   inherit (lib) mkIf;
-  hasComponents = app.components != { };
 in {
   imports = [
     ./env.nix
@@ -12,40 +10,34 @@ in {
     ./types
   ];
 
-  config = mkIf (app ? name) {
-    kubernetes.resources.namespaces.${app.name} = {
-      metadata.name = app.name;
-    };
+  config = mkIf (config.app ? name) (
+    let
+      app = config.app;
 
-    kubernetes.resources.services = lib.mkMerge [
-      (mkIf (!hasComponents) {
-        ${app.name} = {
-          metadata.namespace = app.name;
-          spec = {
-            selector.app = app.name;
-            ports = [{
-              name = "http";
-              port = 80;
-              targetPort = 80;
-              protocol = "TCP";
-            }];
+      effectiveComponents =
+        if app.components != { } then app.components
+        else {
+          ${app.name} = {
+            port = 80;
           };
         };
-      })
-      (mkIf hasComponents (
-        lib.mapAttrs (name: component: {
-          metadata.namespace = app.name;
-          spec = {
-            selector.app = name;
-            ports = [{
-              name = "http";
-              port = component.port;
-              targetPort = component.port;
-              protocol = "TCP";
-            }];
-          };
-        }) app.components
-      ))
-    ];
-  };
+    in {
+      kubernetes.resources.namespaces.${app.name} = {
+        metadata.name = app.name;
+      };
+
+      kubernetes.resources.services = lib.mapAttrs (name: component: {
+        metadata.namespace = app.name;
+        spec = {
+          selector.app = name;
+          ports = [{
+            name = "http";
+            port = component.port;
+            targetPort = component.port;
+            protocol = "TCP";
+          }];
+        };
+      }) effectiveComponents;
+    }
+  );
 }

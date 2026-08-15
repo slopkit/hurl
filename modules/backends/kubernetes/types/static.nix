@@ -1,92 +1,95 @@
 { lib, config, ... }:
 
 let
-  app = config.app;
   inherit (lib) mkIf;
-  envFrom = lib.optional (app.env != { }) {
-    secretRef.name = "${app.name}-env";
-  };
   staticImage = "docker.io/library/nginx:1.27.4-alpine";
   staticNginxConf = builtins.readFile ../../../../ci/nginx-static.conf;
-  contentPvc = "${app.name}-content-${app.contentRevision}";
-  pullSecrets = lib.optional (app.pullSecret != null) {
-    name = app.pullSecret;
-  };
 in {
-  config = mkIf (app.type == "static") {
-    kubernetes.resources.deployments.${app.name} = {
-      metadata.namespace = app.name;
-      spec = {
-        replicas = app.replicas;
-        selector.matchLabels.app = app.name;
-        template = {
-          metadata.labels.app = app.name;
-          spec = {
-            imagePullSecrets = pullSecrets;
-            containers.${app.name} = {
-              image = staticImage;
-              imagePullPolicy = "IfNotPresent";
-              ports = [{ containerPort = 80; protocol = "TCP"; }];
-              inherit envFrom;
-              volumeMounts = [
+  config = mkIf (config.app.type == "static") (
+    let
+      app = config.app;
+      envFrom = lib.optional (app.env != { }) {
+        secretRef.name = "${app.name}-env";
+      };
+      contentPvc = "${app.name}-content-${app.contentRevision}";
+      pullSecrets = lib.optional (app.pullSecret != null) {
+        name = app.pullSecret;
+      };
+    in {
+      kubernetes.resources.deployments.${app.name} = {
+        metadata.namespace = app.name;
+        spec = {
+          replicas = app.replicas;
+          selector.matchLabels.app = app.name;
+          template = {
+            metadata.labels.app = app.name;
+            spec = {
+              imagePullSecrets = pullSecrets;
+              containers.${app.name} = {
+                image = staticImage;
+                imagePullPolicy = "IfNotPresent";
+                ports = [{ containerPort = 80; protocol = "TCP"; }];
+                inherit envFrom;
+                volumeMounts = [
+                  {
+                    name = "content";
+                    mountPath = "/usr/share/nginx/html";
+                    readOnly = true;
+                  }
+                  {
+                    name = "nginx-config";
+                    mountPath = "/etc/nginx/conf.d/default.conf";
+                    subPath = "default.conf";
+                    readOnly = true;
+                  }
+                ];
+                resources = {
+                  requests = {
+                    cpu = app.resources.cpu;
+                    memory = app.resources.memory;
+                  };
+                  limits = {
+                    cpu = app.resources.cpu;
+                    memory = app.resources.memory;
+                  };
+                };
+              };
+              volumes = [
                 {
                   name = "content";
-                  mountPath = "/usr/share/nginx/html";
-                  readOnly = true;
+                  persistentVolumeClaim.claimName = contentPvc;
                 }
                 {
                   name = "nginx-config";
-                  mountPath = "/etc/nginx/conf.d/default.conf";
-                  subPath = "default.conf";
-                  readOnly = true;
+                  configMap.name = "${app.name}-nginx";
                 }
               ];
-              resources = {
-                requests = {
-                  cpu = app.resources.cpu;
-                  memory = app.resources.memory;
-                };
-                limits = {
-                  cpu = app.resources.cpu;
-                  memory = app.resources.memory;
-                };
-              };
             };
-            volumes = [
-              {
-                name = "content";
-                persistentVolumeClaim.claimName = contentPvc;
-              }
-              {
-                name = "nginx-config";
-                configMap.name = "${app.name}-nginx";
-              }
-            ];
           };
         };
       };
-    };
 
-    kubernetes.resources.persistentVolumeClaims.${contentPvc} = {
-      metadata = {
-        namespace = app.name;
-        labels = {
-          "push.slopkit.dev/content" = "true";
-          "push.slopkit.dev/revision" = app.contentRevision;
-          "app.kubernetes.io/name" = app.name;
+      kubernetes.resources.persistentVolumeClaims.${contentPvc} = {
+        metadata = {
+          namespace = app.name;
+          labels = {
+            "push.slopkit.dev/content" = "true";
+            "push.slopkit.dev/revision" = app.contentRevision;
+            "app.kubernetes.io/name" = app.name;
+          };
+        };
+        spec = {
+          accessModes = [ "ReadWriteOnce" ];
+          resources.requests.storage = app.staticContent.size;
         };
       };
-      spec = {
-        accessModes = [ "ReadWriteOnce" ];
-        resources.requests.storage = app.staticContent.size;
-      };
-    };
 
-    kubernetes.resources.configMaps."${app.name}-nginx" = {
-      metadata.namespace = app.name;
-      data = {
-        "default.conf" = staticNginxConf;
+      kubernetes.resources.configMaps."${app.name}-nginx" = {
+        metadata.namespace = app.name;
+        data = {
+          "default.conf" = staticNginxConf;
+        };
       };
-    };
-  };
+    }
+  );
 }
