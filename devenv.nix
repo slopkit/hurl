@@ -18,6 +18,8 @@ in
     zellij
     regctl
     nix
+    python3
+    python3Packages.pillow
   ];
 
   env.CONTAINERS_REGISTRIES_CONF = podmanRegistries;
