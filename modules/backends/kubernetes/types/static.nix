@@ -7,8 +7,11 @@ let
     secretRef.name = "${app.name}-env";
   };
   staticImage = "docker.io/library/nginx:1.27.4-alpine";
-  staticNginxConf = builtins.readFile ../../ci/nginx-static.conf;
+  staticNginxConf = builtins.readFile ../../../../ci/nginx-static.conf;
   contentPvc = "${app.name}-content-${app.contentRevision}";
+  pullSecrets = lib.optional (app.pullSecret != null) {
+    name = app.pullSecret;
+  };
 in {
   config = mkIf (app.type == "static") {
     kubernetes.resources.deployments.${app.name} = {
@@ -19,6 +22,7 @@ in {
         template = {
           metadata.labels.app = app.name;
           spec = {
+            imagePullSecrets = pullSecrets;
             containers.${app.name} = {
               image = staticImage;
               imagePullPolicy = "IfNotPresent";

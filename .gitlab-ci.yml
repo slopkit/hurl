@@ -55,6 +55,14 @@ deploy:example-static:
     - .push:integration-rules
   variables:
     DEPLOY_NIX: apps/example-static/deploy.nix
+
+deploy:example-web:
+  stage: deploy
+  extends:
+    - .push:deploy
+    - .push:integration-rules
+  variables:
+    DEPLOY_NIX: apps/example-web/deploy.nix
 create-release:
   stage: release
   image: registry.gitlab.com/gitlab-org/cli:latest

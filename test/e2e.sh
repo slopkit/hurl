@@ -20,7 +20,7 @@ End-to-end test:
   3. Run the GitLab CI deploy job via gitlab-ci-local (shell executor)
   4. Verify each deployed app responds over HTTP
 
-By default deploys both example apps (dockerfile + static). Set DEPLOY_NIX to run one app only.
+By default deploys the example apps (single dockerfile, static, frontend+backend). Set DEPLOY_NIX to run one app only.
 
 Options:
   --rebuild-vm      Force rebuild of the NixOS VM image before starting
@@ -34,7 +34,7 @@ By default runs in zellij when launched from a plain terminal: e2e output on top
 
 Environment:
   SSH_KEY           Private key for VM access (default: test/state/ssh/id_ed25519)
-  DEPLOY_NIX        Single app deploy.nix path (default: both example apps)
+  DEPLOY_NIX        Single app deploy.nix path (default: all example apps)
   APP_NAME          Derived from DEPLOY_NIX when unset
   VERIFY_GREP       Substring expected in HTTP response (default: per app)
   VM_SSH_PORT       VM forwarded SSH port (default: 2222)

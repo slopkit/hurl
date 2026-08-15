@@ -20,6 +20,7 @@ DEFAULT_DEPLOY_NIX="apps/example/deploy.nix"
 DEFAULT_E2E_DEPLOY_NIX=(
   apps/example/deploy.nix
   apps/example-static/deploy.nix
+  apps/example-web/deploy.nix
 )
 DEPLOY_HOST="${DEPLOY_HOST:-deploy@127.0.0.1}"
 KUBECONFIG_PATH="${KUBECONFIG_PATH:-/etc/rancher/k3s/k3s.yaml}"
@@ -243,6 +244,7 @@ verify_pattern() {
   case "$APP_NAME" in
     example-static) printf '%s' "Hello World" ;;
     example) printf '%s' "Hello from example" ;;
+    example-web) printf '%s' "Hello from frontend" ;;
     *) die "Set VERIFY_GREP to verify app $APP_NAME" ;;
   esac
 }
@@ -261,6 +263,21 @@ export_deploy_env() {
 verify_deployment() {
   local pattern
   pattern="$(verify_pattern)"
+
+  if [ "$APP_NAME" = "example-web" ]; then
+    log "Waiting for example-web frontend and backend"
+    remote_kubectl kubectl rollout status deployment/frontend -n example-web --timeout=180s
+    remote_kubectl kubectl rollout status deployment/backend -n example-web --timeout=180s
+
+    log "Checking frontend and backend HTTP"
+    local frontend backend
+    frontend="$(remote_kubectl kubectl exec -n example-web deployment/frontend -- wget -qO- http://127.0.0.1:80)"
+    backend="$(remote_kubectl kubectl exec -n example-web deployment/frontend -- wget -qO- http://backend:8080/api)"
+    echo "$frontend" | grep -q "$pattern" || die "Unexpected frontend response (expected '$pattern'): '$frontend'"
+    echo "$backend" | grep -q '"from":"backend"' || die "Unexpected backend response: '$backend'"
+    log "Deployment verified"
+    return 0
+  fi
 
   log "Waiting for $APP_NAME deployment"
   remote_kubectl kubectl rollout status "deployment/$APP_NAME" -n "$APP_NAME" --timeout=180s

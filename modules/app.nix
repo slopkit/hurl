@@ -1,0 +1,263 @@
+{ lib, ... }:
+
+let
+  inherit (lib) types mkOption;
+
+  storageOptions = {
+    enable = mkOption {
+      type = types.bool;
+      default = false;
+      description = "Mount persistent storage for this component";
+    };
+
+    size = mkOption {
+      type = types.str;
+      default = "1Gi";
+      description = "Persistent volume size";
+    };
+
+    path = mkOption {
+      type = types.str;
+      default = "/data";
+      description = "Mount path inside the container";
+    };
+  };
+
+  resourcesOptions = {
+    cpu = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = "CPU request/limit. Null inherits app.resources.cpu";
+    };
+
+    memory = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = "Memory request/limit. Null inherits app.resources.memory";
+    };
+  };
+
+  componentType = types.submodule ({ name, ... }: {
+    options = {
+      dockerfile = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "Dockerfile path relative to deploy.nix. Null uses image";
+      };
+
+      image = mkOption {
+        type = types.str;
+        default = "";
+        description = "Full image reference. Auto-generated from dockerfile if empty";
+      };
+
+      port = mkOption {
+        type = types.port;
+        default = 80;
+        description = "HTTP port the component listens on";
+      };
+
+      prefix = mkOption {
+        type = types.listOf types.str;
+        default = [ "/" ];
+        description = "URL path prefixes this component serves on its domain";
+      };
+
+      domain = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "Hostname for this component. Null uses app.domain";
+      };
+
+      extraDomains = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "Additional hostnames for the same component";
+      };
+
+      localOnly = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Restrict this component to the LAN. Public DNS must not publish the
+          hostname. The active backend enforces a local-network allowlist.
+        '';
+      };
+
+      env = mkOption {
+        type = types.attrsOf types.str;
+        default = { };
+        description = "Component environment variables";
+      };
+
+      storage = storageOptions;
+
+      resources = resourcesOptions;
+
+      replicas = mkOption {
+        type = types.nullOr types.int;
+        default = null;
+        description = "Replica count. Null inherits app.replicas";
+      };
+
+      healthPath = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "HTTP path for liveness/readiness. Null disables probes";
+      };
+    };
+  });
+in {
+  options.app = {
+    name = mkOption {
+      type = types.str;
+      description = "Application name (namespace / resource prefix)";
+    };
+
+    type = mkOption {
+      type = types.enum [ "dockerfile" "static" ];
+      description = "Project type: dockerfile builds images, static serves pre-built HTML";
+    };
+
+    domain = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = "Primary hostname. Null generates <name>.<rootDomain>";
+    };
+
+    extraDomains = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      description = "Additional hostnames for the primary app";
+    };
+
+    rootDomain = mkOption {
+      type = types.str;
+      default = "apps.example.com";
+      description = "Root domain for auto-generated subdomains";
+    };
+
+    sso = {
+      enable = mkOption {
+        type = types.bool;
+        default = false;
+        description = "Require SSO on non-localOnly routes";
+      };
+    };
+
+    pullSecret = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = "Optional registry pull credential name";
+    };
+
+    registry = mkOption {
+      type = types.str;
+      default = "ghcr.io/push";
+      description = "Container registry for dockerfile images";
+    };
+
+    postgres = {
+      enable = mkOption {
+        type = types.bool;
+        default = false;
+        description = "Provision a PostgreSQL database";
+      };
+
+      size = mkOption {
+        type = types.str;
+        default = "1Gi";
+        description = "Persistent volume size for PostgreSQL";
+      };
+    };
+
+    storage = storageOptions;
+
+    build = {
+      dockerfile = mkOption {
+        type = types.str;
+        default = "Dockerfile";
+        description = "Path to Dockerfile relative to deploy.nix";
+      };
+
+      image = mkOption {
+        type = types.str;
+        default = "";
+        description = "Full container image reference. Auto-generated if empty";
+      };
+    };
+
+    staticPaths = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      description = "Relative paths under the deploy.nix directory copied into persistent content storage at apply time";
+    };
+
+    contentRevision = mkOption {
+      type = types.str;
+      default = "dev";
+      description = "Deploy revision suffix for static content (set from CI_COMMIT_SHORT_SHA in deploy)";
+    };
+
+    staticContent = {
+      size = mkOption {
+        type = types.str;
+        default = "64Mi";
+        description = "Size of static site content storage";
+      };
+    };
+
+    env = mkOption {
+      type = types.attrsOf types.str;
+      default = { };
+      description = ''
+        Application environment variables.
+
+        Reference GitLab CI/CD values as `variables.VAR_NAME` when deploy.nix is
+        `{ variables, ... }:`; Push discovers required names from those references.
+        Plain attrsets work for static apps with no CI variables:
+
+        ```nix
+        { variables, ... }:
+        {
+          app.env = {
+            PORT = "80";
+            ADMIN_ENCRYPTION_KEY = variables.ADMIN_ENCRYPTION_KEY;
+          };
+        }
+        ```
+      '';
+    };
+
+    resources = {
+      cpu = mkOption {
+        type = types.str;
+        default = "250m";
+        description = "Default CPU request/limit";
+      };
+
+      memory = mkOption {
+        type = types.str;
+        default = "512Mi";
+        description = "Default memory request/limit";
+      };
+    };
+
+    replicas = mkOption {
+      type = types.int;
+      default = 1;
+      description = "Default replica count";
+    };
+
+    components = mkOption {
+      type = types.attrsOf componentType;
+      default = { };
+      description = ''
+        Optional named components. Empty keeps a single-process app.
+
+        Each component may set its own domain, prefix, port, and localOnly flag.
+        Components without domain share app.domain and are routed by prefix.
+      '';
+    };
+  };
+}

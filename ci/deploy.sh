@@ -182,40 +182,6 @@ prepare_nginx_static_config() {
   echo "  nginx config: $nginx_conf"
 }
 
-IMAGE=""
-if grep -q 'type\s*=\s*"dockerfile"' "$DEPLOY_NIX"; then
-  REGISTRY="${DOCKER_REGISTRY:-ghcr.io/push}"
-  COMMIT="${GIT_COMMIT:-${CI_COMMIT_SHA:-$(git rev-parse HEAD 2>/dev/null || echo latest)}}"
-  IMAGE="$REGISTRY/$APP_NAME:$COMMIT"
-  IMAGE_LATEST="$REGISTRY/$APP_NAME:latest"
-
-  echo ""
-  echo "--- Building image: $IMAGE ---"
-
-  DOCKERFILE="Dockerfile"
-  if grep -q 'dockerfile\s*=' "$DEPLOY_NIX"; then
-    DOCKERFILE=$(grep -oP 'dockerfile\s*=\s*"\K[^"]+' "$DEPLOY_NIX" || echo "Dockerfile")
-  fi
-
-  prepare_nginx_static_config "$APP_DIR/$DOCKERFILE"
-
-  build_ok=1
-  "$CONTAINER_RUNTIME" build \
-    --platform "$CONTAINER_PLATFORM" \
-    --build-arg "TARGETOS=${CONTAINER_PLATFORM%%/*}" \
-    --build-arg "TARGETARCH=${CONTAINER_PLATFORM#*/}" \
-    -t "$IMAGE" -f "$APP_DIR/$DOCKERFILE" "$APP_DIR" || build_ok=0
-  rm -f "$REPO_ROOT/.push-nginx-default.conf"
-  if [ "$build_ok" -ne 1 ]; then
-    exit 1
-  fi
-  "$CONTAINER_RUNTIME" tag "$IMAGE" "$IMAGE_LATEST"
-  "$CONTAINER_RUNTIME" push "$IMAGE" || import_image_after_push_failure
-  "$CONTAINER_RUNTIME" push "$IMAGE_LATEST" 2>/dev/null || true
-
-  echo "Image ready: $IMAGE"
-fi
-
 echo ""
 echo "--- Generating manifests ---"
 
@@ -301,7 +267,7 @@ resolve_push_flake_path() {
     realpath "$clone_dir"
     return 0
   fi
-  if [ -f "${REPO_ROOT}/flake.nix" ] && [ -f "${REPO_ROOT}/modules/ingress.nix" ]; then
+  if [ -f "${REPO_ROOT}/flake.nix" ] && [ -f "${REPO_ROOT}/modules/app.nix" ]; then
     realpath "$REPO_ROOT"
     return 0
   fi
@@ -340,7 +306,7 @@ validate_deploy_env() {
   local count
   count="$(jq 'length' <<<"$env_json")"
   if [ "$count" -gt 0 ]; then
-    echo "--- Environment: ${count} variable(s) → Kubernetes Secret ---"
+    echo "--- Environment: ${count} variable(s) ---"
   fi
 
   export DEPLOY_NIX_ABS PUSH_FLAKE
@@ -350,6 +316,63 @@ validate_deploy_env
 
 CONTENT_REVISION="${CI_COMMIT_SHORT_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}"
 export CONTENT_REVISION
+
+build_and_push_image() {
+  local image="$1"
+  local dockerfile="$2"
+  local context="$3"
+  local image_latest="${image%:*}:latest"
+
+  echo ""
+  echo "--- Building image: $image ---"
+  prepare_nginx_static_config "$dockerfile"
+
+  local build_ok=1
+  "$CONTAINER_RUNTIME" build \
+    --platform "$CONTAINER_PLATFORM" \
+    --build-arg "TARGETOS=${CONTAINER_PLATFORM%%/*}" \
+    --build-arg "TARGETARCH=${CONTAINER_PLATFORM#*/}" \
+    -t "$image" -f "$dockerfile" "$context" || build_ok=0
+  rm -f "$REPO_ROOT/.push-nginx-default.conf"
+  if [ "$build_ok" -ne 1 ]; then
+    exit 1
+  fi
+  "$CONTAINER_RUNTIME" tag "$image" "$image_latest"
+  IMAGE="$image"
+  "$CONTAINER_RUNTIME" push "$image" || import_image_after_push_failure
+  "$CONTAINER_RUNTIME" push "$image_latest" 2>/dev/null || true
+  echo "Image ready: $image"
+}
+
+IMAGE=""
+IMAGES_NIX=""
+if grep -q 'type\s*=\s*"dockerfile"' "$DEPLOY_NIX"; then
+  REGISTRY="${DOCKER_REGISTRY:-ghcr.io/push}"
+  COMMIT="${GIT_COMMIT:-${CI_COMMIT_SHA:-$(git rev-parse HEAD 2>/dev/null || echo latest)}}"
+
+  COMPONENTS_JSON="$(nix eval --impure --json --expr "
+    let
+      pushFlake = builtins.getFlake \"${PUSH_FLAKE}\";
+    in pushFlake.lib.x86_64-linux.listComponents (/. + \"${DEPLOY_NIX_ABS#/}\")
+  ")" || COMPONENTS_JSON="{}"
+
+  if [ "$(jq 'length' <<<"$COMPONENTS_JSON")" -gt 0 ]; then
+    while read -r name; do
+      dockerfile="$(jq -r --arg n "$name" '.[$n].dockerfile // empty' <<<"$COMPONENTS_JSON")"
+      [ -n "$dockerfile" ] || continue
+      component_image="$REGISTRY/$APP_NAME/$name:$COMMIT"
+      build_and_push_image "$component_image" "$APP_DIR/$dockerfile" "$APP_DIR"
+      IMAGES_NIX+=" ${name} = \"${component_image}\";"
+    done < <(jq -r 'keys[]' <<<"$COMPONENTS_JSON")
+  else
+    DOCKERFILE="Dockerfile"
+    if grep -q 'dockerfile\s*=' "$DEPLOY_NIX"; then
+      DOCKERFILE=$(grep -oP 'dockerfile\s*=\s*"\K[^"]+' "$DEPLOY_NIX" || echo "Dockerfile")
+    fi
+    IMAGE="$REGISTRY/$APP_NAME:$COMMIT"
+    build_and_push_image "$IMAGE" "$APP_DIR/$DOCKERFILE" "$APP_DIR"
+  fi
+fi
 
 is_static_deploy() {
   grep -q 'type\s*=\s*"static"' "$DEPLOY_NIX"
@@ -364,7 +387,7 @@ finish_static_deploy() {
   kubectl rollout restart "deployment/${APP_NAME}" -n "$APP_NAME" >/dev/null 2>&1 || true
 }
 
-if [ -n "$IMAGE" ]; then
+if [ -n "$IMAGE" ] || [ -n "$IMAGES_NIX" ]; then
   PULL_SECRET_NIX=""
   if [ -n "${CI_REGISTRY:-}" ] || { [ -n "${REGISTRY_PULL_USER:-}" ] && [ -n "${REGISTRY_PULL_PASSWORD:-}" ]; }; then
     PULL_SECRET_NIX="imagePullSecret = \"gitlab-registry\";"
@@ -375,6 +398,7 @@ if [ -n "$IMAGE" ]; then
     in pushFlake.lib.x86_64-linux.mkDeployNixWithImage {
       deployNix = /. + \"${DEPLOY_NIX_ABS#/}\";
       image = \"${IMAGE}\";
+      images = { ${IMAGES_NIX} };
       rootDomain = \"${DEPLOY_ROOT_DOMAIN}\";
       ${PULL_SECRET_NIX}
     }

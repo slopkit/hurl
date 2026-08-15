@@ -30,6 +30,7 @@
       appPackages = {
         example = mkAppPackage { deployNix = ./apps/example/deploy.nix; };
         example-static = mkAppPackage { deployNix = ./apps/example-static/deploy.nix; };
+        example-web = mkAppPackage { deployNix = ./apps/example-web/deploy.nix; };
       };
 
       pkgs = nixpkgs.legacyPackages.${system};
@@ -49,26 +50,37 @@
         mkDeployNix = deployNix: mkAppPackage { inherit deployNix; };
 
         listDeployEnv = deployNix:
-          (deployLib.callDeploy deployNix).app.env or { };
+          let
+            evaluated = (deployLib.callDeploy deployNix).app;
+            componentEnv = lib.foldl' (acc: component: acc // (component.env or { })) { }
+              (lib.attrValues (evaluated.components or { }));
+          in (evaluated.env or { }) // componentEnv;
+
+        listComponents = deployNix:
+          (deployLib.callDeploy deployNix).app.components or { };
 
         listStaticPaths = deployNix:
           (deployLib.callDeploy deployNix).app.staticPaths or [ ];
 
-        mkDeployNixWithImage = { deployNix, image, rootDomain ? null, imagePullSecret ? null, contentRevision ? null }:
+        mkDeployNixWithImage = {
+          deployNix,
+          image ? "",
+          images ? { },
+          rootDomain ? null,
+          imagePullSecret ? null,
+          contentRevision ? null,
+        }:
           mkAppPackage {
             inherit deployNix;
             extraModules = [
               (_: {
-                app.build.image = image;
+                app.build.image = lib.mkIf (image != "") image;
+                app.components = lib.mapAttrs (_: img: { image = img; }) images;
               })
             ] ++ lib.optionals (rootDomain != null) [
               (_: { app.rootDomain = rootDomain; })
             ] ++ lib.optionals (imagePullSecret != null) [
-              ({ config, ... }: {
-                kubernetes.resources.deployments.${config.app.name}.spec.template.spec.imagePullSecrets = [
-                  { name = imagePullSecret; }
-                ];
-              })
+              (_: { app.pullSecret = imagePullSecret; })
             ] ++ lib.optionals (contentRevision != null) [
               (_: { app.contentRevision = contentRevision; })
             ];

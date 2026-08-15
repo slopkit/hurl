@@ -9,6 +9,7 @@ resolve_ci_deploy_job() {
   case "${DEPLOY_NIX}" in
     apps/example/deploy.nix) printf '%s' "deploy:example" ;;
     apps/example-static/deploy.nix) printf '%s' "deploy:example-static" ;;
+    apps/example-web/deploy.nix) printf '%s' "deploy:example-web" ;;
     *) die "No gitlab-ci-local job for DEPLOY_NIX=${DEPLOY_NIX}" ;;
   esac
 }

@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Evaluate Push manifests for the single-app and frontend+backend contracts.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+eval_objects() {
+  local deploy_nix="$1"
+  nix eval --impure --json --expr "
+    let
+      push = builtins.getFlake \"${ROOT}\";
+      eval = push.lib.x86_64-linux.mkAppEval {
+        deployNix = /. + \"${deploy_nix#/}\";
+      };
+    in map (o: {
+      kind = o.kind;
+      name = o.metadata.name or \"\";
+      annotations = o.metadata.annotations or {};
+      spec = o.spec or {};
+    }) eval.config.kubernetes.objects
+  "
+}
+
+assert_contains() {
+  local label="$1" haystack="$2" needle="$3"
+  if ! grep -Fq "$needle" <<<"$haystack"; then
+    echo "FAIL: $label" >&2
+    echo "  missing: $needle" >&2
+    exit 1
+  fi
+  echo "ok: $label"
+}
+
+assert_not_contains() {
+  local label="$1" haystack="$2" needle="$3"
+  if grep -Fq "$needle" <<<"$haystack"; then
+    echo "FAIL: $label" >&2
+    echo "  unexpectedly present: $needle" >&2
+    exit 1
+  fi
+  echo "ok: $label"
+}
+
+EXAMPLE="$(eval_objects "$ROOT/apps/example/deploy.nix")"
+assert_contains "example deployment" "$EXAMPLE" '"kind":"Deployment"'
+assert_contains "example service" "$EXAMPLE" '"name":"example"'
+assert_not_contains "example has no SSO middleware" "$EXAMPLE" "authelia-authelia"
+
+MULTI="$(eval_objects "$ROOT/apps/example-web/deploy.nix")"
+assert_contains "frontend service" "$MULTI" '"name":"frontend"'
+assert_contains "backend service" "$MULTI" '"name":"backend"'
+assert_contains "backend prefix" "$MULTI" '"path":"/api"'
+assert_contains "frontend prefix" "$MULTI" '"path":"/"'
+assert_not_contains "demo has no SSO" "$MULTI" "authelia-authelia"
+assert_not_contains "demo has no LAN allowlist" "$MULTI" "traefik-lan-only"
+
+echo "All manifest eval tests passed."
