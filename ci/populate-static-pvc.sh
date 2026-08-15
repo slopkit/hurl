@@ -30,9 +30,6 @@ populate_static_content_pvc() {
     return 1
   fi
 
-  echo "--- Waiting for PVC ${pvc} ---"
-  kubectl wait --for=jsonpath='{.status.phase}'=Bound "pvc/${pvc}" -n "$namespace" --timeout=120s
-
   echo "--- Populating PVC ${pvc} (${path_count} file(s)) ---"
   kubectl delete pod "$loader" -n "$namespace" --ignore-not-found=true --wait=false >/dev/null 2>&1 || true
 
@@ -59,6 +56,9 @@ populate_static_content_pvc() {
           }]
         }
       }')"
+
+  echo "--- Waiting for PVC ${pvc} ---"
+  kubectl wait --for=jsonpath='{.status.phase}'=Bound "pvc/${pvc}" -n "$namespace" --timeout=120s
 
   kubectl wait --for=condition=Ready "pod/${loader}" -n "$namespace" --timeout=120s
 
