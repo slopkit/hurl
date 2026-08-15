@@ -21,10 +21,32 @@ variables:
 
 build-server-vm-image:
   stage: deploy
-  extends:
-    - .push:ci-before
-    - .push:vm-image-rules
+  extends: .push:ci-before
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - server-vm/**/*
+        - flake.lock
+        - flake.nix
+        - ci/push-server-vm-image.sh
+    - if: $CI_PIPELINE_SOURCE == "web"
   script:
+    - |
+      # Skip VM build if image for this tag already exists (set FORCE_VM_BUILD=1 to force)
+      if [ -z "${FORCE_VM_BUILD:-}" ] && [ -n "${CI_API_V4_URL:-}" ] && [ -n "${CI_PROJECT_ID:-}" ] && [ -n "${CI_JOB_TOKEN:-}" ]; then
+        _vm_tag="latest"
+        if [ "${CI_COMMIT_BRANCH:-}" != "${CI_DEFAULT_BRANCH:-main}" ]; then
+          _vm_tag="${CI_COMMIT_SHORT_SHA:-latest}"
+        fi
+        if curl --silent --fail --head --header "JOB-TOKEN: ${CI_JOB_TOKEN}" "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/server-vm/${_vm_tag}/server-vm.qcow2" >/dev/null 2>&1; then
+          echo "Server VM image ${_vm_tag} already exists, skipping build (set FORCE_VM_BUILD=1 to force)"
+          exit 0
+        fi
+        if curl --silent --fail --header "JOB-TOKEN: ${CI_JOB_TOKEN}" "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages?package_name=server-vm&package_version=${_vm_tag}" 2>&1 | grep -q "\"version\":\"${_vm_tag}\""; then
+          echo "Server VM package ${_vm_tag} already exists, skipping build"
+          exit 0
+        fi
+      fi
     - |
       if [ -n "${PUSH_SSH_PUBLIC_KEY:-}" ]; then
         export PUSH_SSH_PUBLIC_KEY
