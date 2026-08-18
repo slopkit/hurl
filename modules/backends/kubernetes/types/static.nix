@@ -72,6 +72,9 @@ in {
       kubernetes.resources.persistentVolumeClaims.${contentPvc} = {
         metadata = {
           namespace = app.name;
+          annotations = {
+            "volume.kubernetes.io/selected-node" = "omega";
+          };
           labels = {
             "push.slopkit.dev/content" = "true";
             "push.slopkit.dev/revision" = app.contentRevision;
