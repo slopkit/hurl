@@ -231,15 +231,15 @@ in {
 
     resources = {
       cpu = mkOption {
-        type = types.str;
-        default = "250m";
-        description = "Default CPU request/limit";
+        type = types.nullOr types.str;
+        default = null;
+        description = "Default CPU request/limit. Null omits Kubernetes CPU requests";
       };
 
       memory = mkOption {
-        type = types.str;
-        default = "512Mi";
-        description = "Default memory request/limit";
+        type = types.nullOr types.str;
+        default = null;
+        description = "Default memory request/limit. Null omits Kubernetes memory requests";
       };
     };
 

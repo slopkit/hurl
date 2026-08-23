@@ -7,7 +7,7 @@ set -euo pipefail
 #   [vm-host]          SSH target for the k3s VM (user@host)
 #
 # Environment:
-#   DOCKER_REGISTRY    Container registry (default: ghcr.io/push)
+#   DOCKER_REGISTRY    Container registry (default: $CI_REGISTRY_IMAGE, else ghcr.io/push)
 #   GIT_COMMIT         Image tag (default: git HEAD or "latest")
 #   SSH_KEY            Path to SSH private key (default: test/state/ssh/id_ed25519 when present)
 #   DEPLOY_SSH_PORT    SSH port (default: 2222 for 127.0.0.1)
@@ -348,7 +348,7 @@ build_and_push_image() {
 IMAGE=""
 IMAGES_NIX=""
 if grep -q 'type\s*=\s*"dockerfile"' "$DEPLOY_NIX"; then
-  REGISTRY="${DOCKER_REGISTRY:-ghcr.io/push}"
+  REGISTRY="${DOCKER_REGISTRY:-${CI_REGISTRY_IMAGE:-ghcr.io/push}}"
   COMMIT="${GIT_COMMIT:-${CI_COMMIT_SHA:-$(git rev-parse HEAD 2>/dev/null || echo latest)}}"
 
   COMPONENTS_JSON="$(nix eval --impure --json --expr "

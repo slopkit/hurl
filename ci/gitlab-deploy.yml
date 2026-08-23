@@ -25,7 +25,7 @@
 # Optional CI/CD variables:
 #   DEPLOY_SSH_PORT          SSH port (default: 22, or 2222 for deploy@127.0.0.1)
 #   PUSH_ROOT_DOMAIN         Ingress root domain (default: apps.example.com)
-#   DOCKER_REGISTRY          Image registry for dockerfile apps
+#   DOCKER_REGISTRY          Image registry (default: $CI_REGISTRY_IMAGE)
 #   PUSH_PROJECT_PATH        SlopKit Push repo path (default: slopkit/push)
 #   PUSH_REF                 SlopKit Push git ref (default: main)
 #   PUSH_CLONE_DIR           Checkout directory (default: .push)
@@ -48,6 +48,7 @@ variables:
   PUSH_PROJECT_PATH: slopkit/push
   PUSH_REF: main
   PUSH_CLONE_DIR: .push
+  DOCKER_REGISTRY: $CI_REGISTRY_IMAGE
 
 .push:shell:
   tags: [nix]

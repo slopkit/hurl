@@ -1,7 +1,15 @@
 { lib, config, ... }:
 
 let
-  inherit (lib) mkIf optional;
+  inherit (lib) mkIf optional optionalAttrs filterAttrs;
+
+  containerResources = cpu: memory:
+    optionalAttrs (cpu != null || memory != null) {
+      resources = {
+        requests = filterAttrs (_: v: v != null) { inherit cpu memory; };
+        limits = filterAttrs (_: v: v != null) { inherit cpu memory; };
+      };
+    };
 in {
   config = mkIf (config.app.type == "dockerfile") (
     let
@@ -80,15 +88,12 @@ in {
                 imagePullPolicy = "IfNotPresent";
                 ports = [{ containerPort = port; protocol = "TCP"; }];
                 inherit envFrom;
-                resources = {
-                  requests = { inherit cpu memory; };
-                  limits = { inherit cpu memory; };
-                };
                 volumeMounts = optional storageEnable {
                   name = "data";
                   mountPath = storagePath;
                 };
-              } // probesFor { inherit healthPath port; };
+              } // containerResources cpu memory
+              // probesFor { inherit healthPath port; };
               volumes = optional storageEnable {
                 name = "data";
                 persistentVolumeClaim.claimName = storageClaim;

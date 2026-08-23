@@ -1,9 +1,17 @@
 { lib, config, ... }:
 
 let
-  inherit (lib) mkIf;
+  inherit (lib) mkIf optionalAttrs filterAttrs;
   staticImage = "docker.io/library/nginx:1.27.4-alpine";
   staticNginxConf = builtins.readFile ../../../../ci/nginx-static.conf;
+
+  containerResources = cpu: memory:
+    optionalAttrs (cpu != null || memory != null) {
+      resources = {
+        requests = filterAttrs (_: v: v != null) { inherit cpu memory; };
+        limits = filterAttrs (_: v: v != null) { inherit cpu memory; };
+      };
+    };
 in {
   config = mkIf (config.app.type == "static") (
     let
@@ -43,17 +51,7 @@ in {
                     readOnly = true;
                   }
                 ];
-                resources = {
-                  requests = {
-                    cpu = app.resources.cpu;
-                    memory = app.resources.memory;
-                  };
-                  limits = {
-                    cpu = app.resources.cpu;
-                    memory = app.resources.memory;
-                  };
-                };
-              };
+              } // containerResources app.resources.cpu app.resources.memory;
               volumes = [
                 {
                   name = "content";
