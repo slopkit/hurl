@@ -1,9 +1,10 @@
-{ config, pkgs, lib, sshPublicKey ? "", ... }:
+{ config, pkgs, lib, sshPublicKey ? "", s3-operator-src, ... }:
 
 let
   token  = "CHANGE_ME_CLUSTER_TOKEN";
 
   coreManifests = ./core-manifests;
+  s3-operator = pkgs.callPackage ./s3-operator.nix { src = s3-operator-src; };
 in {
   imports = [
     ./deployed-apps-welcome.nix
@@ -37,6 +38,10 @@ in {
       "postgresql.yaml".source = "${coreManifests}/postgresql.yaml";
       "cluster-issuer.yaml".source = "${coreManifests}/cluster-issuer.yaml";
       "db-instance.yaml".source = "${coreManifests}/db-instance.yaml";
+      "s3-crds-buckets.yaml".source = "${coreManifests}/s3-crds-buckets.yaml";
+      "s3-crds-instances.yaml".source = "${coreManifests}/s3-crds-instances.yaml";
+      "s3-garage.yaml".source = "${coreManifests}/s3-garage.yaml";
+      "s3-instance.yaml".source = "${coreManifests}/s3-instance.yaml";
       # Not traefik.yaml — k3s tries to manage that path for its bundled addon even with --disable=traefik.
       traefik = {
         target = "traefik-helm.yaml";
@@ -83,6 +88,19 @@ in {
   }];
 
   push.welcome.enable = true;
+
+  systemd.services.s3-operator = {
+    description = "S3 bucket operator";
+    after = [ "k3s.service" ];
+    wants = [ "k3s.service" ];
+    wantedBy = [ "multi-user.target" ];
+    environment.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
+    serviceConfig = {
+      ExecStart = "${lib.getExe s3-operator}";
+      Restart = "on-failure";
+      RestartSec = "5s";
+    };
+  };
 
   system.stateVersion = "26.05";
 }

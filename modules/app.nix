@@ -115,8 +115,8 @@ in {
     };
 
     type = mkOption {
-      type = types.enum [ "dockerfile" "static" ];
-      description = "Project type: dockerfile builds images, static serves pre-built HTML";
+      type = types.enum [ "dockerfile" "static" "static-nginx" ];
+      description = "Project type: dockerfile builds images, static uploads to S3, static-nginx serves from a PVC";
     };
 
     domain = mkOption {
@@ -190,7 +190,7 @@ in {
     staticPaths = mkOption {
       type = types.listOf types.str;
       default = [ ];
-      description = "Relative paths under the deploy.nix directory copied into persistent content storage at apply time";
+      description = "Relative paths under the deploy.nix directory uploaded to S3 (static) or copied onto a PVC (static-nginx) at apply time";
     };
 
     contentRevision = mkOption {

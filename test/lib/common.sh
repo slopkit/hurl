@@ -14,7 +14,7 @@ VM_LOG_READY_FILE="${STATE_DIR}/vm-log.ready"
 VM_LOG_TAIL_PID_FILE="${STATE_DIR}/vm-log-tail.pid"
 VM_REUSED=0
 VM_PUBKEY_FILE="${STATE_DIR}/vm-pubkey"
-VM_BUILD_RECIPE="impure-6"
+VM_BUILD_RECIPE="impure-7"
 APP_NAME="${APP_NAME:-example}"
 DEFAULT_DEPLOY_NIX="apps/example/deploy.nix"
 DEFAULT_E2E_DEPLOY_NIX=(
@@ -277,6 +277,26 @@ verify_deployment() {
     echo "$backend" | grep -q '"from":"backend"' || die "Unexpected backend response: '$backend'"
     log "Deployment verified"
     return 0
+  fi
+
+  if [ "$APP_NAME" = "example-static" ]; then
+    log "Waiting for S3Bucket $APP_NAME"
+    remote_kubectl kubectl wait --for=jsonpath='{.status.ready}'=true \
+      "s3bucket.s3.techtailors.net/${APP_NAME}" -n "$APP_NAME" --timeout=180s
+
+    log "Checking HTTP response via ingress"
+    local url="http://${APP_NAME}.127.0.0.1.nip.io:${VM_HTTP_PORT:-18080}/"
+    local response=""
+    local i
+    for i in $(seq 1 30); do
+      response="$(curl -fsS "$url" 2>/dev/null || true)"
+      if echo "$response" | grep -q "$pattern"; then
+        log "Deployment verified"
+        return 0
+      fi
+      sleep 2
+    done
+    die "Unexpected response from $url (expected '$pattern'): '$response'"
   fi
 
   log "Waiting for $APP_NAME deployment"

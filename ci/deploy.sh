@@ -131,8 +131,12 @@ resolve_root_domain() {
   fi
 }
 
+deploy_nix_type_is() {
+  grep -qE "type[[:space:]]*=[[:space:]]*\"${1}\"" "$DEPLOY_NIX"
+}
+
 ensure_static_image_on_vm() {
-  if [ -z "$VM_HOST" ] || ! grep -q 'type\s*=\s*"static"' "$DEPLOY_NIX"; then
+  if [ -z "$VM_HOST" ] || ! deploy_nix_type_is "static-nginx"; then
     return 0
   fi
 
@@ -375,18 +379,36 @@ if grep -q 'type\s*=\s*"dockerfile"' "$DEPLOY_NIX"; then
   fi
 fi
 
-is_static_deploy() {
-  grep -q 'type\s*=\s*"static"' "$DEPLOY_NIX"
+is_static_s3_deploy() {
+  deploy_nix_type_is "static"
 }
 
-finish_static_deploy() {
-  is_static_deploy || return 0
+is_static_nginx_deploy() {
+  deploy_nix_type_is "static-nginx"
+}
+
+finish_static_nginx_deploy() {
+  is_static_nginx_deploy || return 0
   local push_dir
   push_dir="$(resolve_push_flake_path 2>/dev/null || echo "${PUSH_FLAKE:-${PUSH_CLONE_DIR:-.push}}")"
   # shellcheck source=populate-static-pvc.sh
   . "${push_dir}/ci/populate-static-pvc.sh"
   populate_static_content_pvc "$APP_NAME" "$APP_NAME" "$APP_DIR" "$CONTENT_REVISION" "$PUSH_FLAKE" "$DEPLOY_NIX_ABS"
   kubectl rollout restart "deployment/${APP_NAME}" -n "$APP_NAME" >/dev/null 2>&1 || true
+}
+
+finish_static_s3_deploy() {
+  is_static_s3_deploy || return 0
+  local push_dir
+  push_dir="$(resolve_push_flake_path 2>/dev/null || echo "${PUSH_FLAKE:-${PUSH_CLONE_DIR:-.push}}")"
+  # shellcheck source=populate-static-s3.sh
+  . "${push_dir}/ci/populate-static-s3.sh"
+  populate_static_s3 "$APP_NAME" "$APP_NAME" "$APP_DIR" "$PUSH_FLAKE" "$DEPLOY_NIX_ABS"
+}
+
+finish_static_deploy() {
+  finish_static_s3_deploy
+  finish_static_nginx_deploy
 }
 
 if [ -n "$IMAGE" ] || [ -n "$IMAGES_NIX" ]; then
@@ -448,7 +470,15 @@ elif [ -n "$VM_HOST" ]; then
       "rm -rf $remote_manifest_dir && mkdir -p $remote_manifest_dir && tar -C $remote_manifest_dir -xf - && $KUBECTL apply -f $remote_manifest_dir/"
   fi
 
-  if is_static_deploy; then
+  if [ -z "${KUBECONFIG:-}" ]; then
+    KUBECONFIG="$(mktemp)"
+    ssh "${SSH_OPTS[@]}" "$VM_HOST" "cat /etc/rancher/k3s/k3s.yaml" >"$KUBECONFIG"
+    chmod 600 "$KUBECONFIG"
+    sed -i "s#:6443#:${DEPLOY_K8S_PORT:-16443}#" "$KUBECONFIG"
+    export KUBECONFIG
+  fi
+
+  if is_static_s3_deploy || is_static_nginx_deploy; then
     finish_static_deploy
   fi
 

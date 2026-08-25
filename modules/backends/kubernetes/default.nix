@@ -26,18 +26,20 @@ in {
         metadata.name = app.name;
       };
 
-      kubernetes.resources.services = lib.mapAttrs (name: component: {
-        metadata.namespace = app.name;
-        spec = {
-          selector.app = name;
-          ports = [{
-            name = "http";
-            port = component.port;
-            targetPort = component.port;
-            protocol = "TCP";
-          }];
-        };
-      }) effectiveComponents;
+      kubernetes.resources.services = lib.mkIf (app.type != "static") (
+        lib.mapAttrs (name: component: {
+          metadata.namespace = app.name;
+          spec = {
+            selector.app = name;
+            ports = [{
+              name = "http";
+              port = component.port;
+              targetPort = component.port;
+              protocol = "TCP";
+            }];
+          };
+        }) effectiveComponents
+      );
     }
   );
 }

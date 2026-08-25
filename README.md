@@ -1,6 +1,6 @@
 # SlopKit Push
 
-Nix + Kubenix + k3s deployment scaffold for small web apps. Apps declare a `deploy.nix` contract; CI builds container images (or static ConfigMaps) and applies Kubernetes manifests to a k3s cluster.
+Nix + Kubenix + k3s deployment scaffold for small web apps. Apps declare a `deploy.nix` contract; CI builds container images or uploads static files to S3 and applies Kubernetes manifests to a k3s cluster.
 
 ## Components
 
@@ -12,7 +12,7 @@ Deploy an app to k3s using the omega shell runner (`tags: [nix, k8s]`). The cons
 
 ```yaml
 include:
-  - component: $CI_SERVER_FQDN/slopkit/push/deploy@1.0.0
+  - component: $CI_SERVER_FQDN/slopkit/push/deploy@latest
     inputs:
       deploy_nix: deploy.nix
       push_root_domain: example.com

@@ -1,0 +1,13 @@
+apiVersion: s3.techtailors.net/v1
+kind: S3Instance
+metadata:
+  name: garage
+  namespace: garage
+spec:
+  adminEndpoint: http://garage.garage.svc:3903
+  s3Endpoint: http://garage.garage.svc:3900
+  region: garage
+  pathStyle: true
+  adminTokenSecretRef:
+    name: garage-keys
+    key: GARAGE_ADMIN_TOKEN

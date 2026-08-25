@@ -15,6 +15,7 @@ eval_objects() {
     in map (o: {
       kind = o.kind;
       name = o.metadata.name or \"\";
+      namespace = o.metadata.namespace or \"\";
       annotations = o.metadata.annotations or {};
       spec = o.spec or {};
     }) eval.config.kubernetes.objects
@@ -53,5 +54,20 @@ assert_contains "backend prefix" "$MULTI" '"path":"/api"'
 assert_contains "frontend prefix" "$MULTI" '"path":"/"'
 assert_not_contains "demo has no SSO" "$MULTI" "authelia-authelia"
 assert_not_contains "demo has no LAN allowlist" "$MULTI" "traefik-lan-only"
+
+STATIC="$(eval_objects "$ROOT/apps/example-static/deploy.nix")"
+assert_contains "static S3Bucket" "$STATIC" '"kind":"S3Bucket"'
+assert_contains "static bucket uses garage" "$STATIC" '"instance":"garage"'
+assert_contains "static bucket enables website" "$STATIC" '"website":true'
+assert_contains "static ingress lives in garage" "$STATIC" '"namespace":"garage"'
+assert_contains "static ingress uses garage service" "$STATIC" '"name":"garage"'
+assert_contains "static ingress" "$STATIC" '"kind":"Ingress"'
+assert_not_contains "static has no ExternalName" "$STATIC" '"type":"ExternalName"'
+assert_not_contains "static has no nginx Deployment" "$STATIC" '"kind":"Deployment"'
+
+STATIC_NGINX="$(eval_objects "$ROOT/test/fixtures/static-nginx-deploy.nix")"
+assert_contains "static-nginx deployment" "$STATIC_NGINX" '"kind":"Deployment"'
+assert_contains "static-nginx nginx image" "$STATIC_NGINX" "nginx:1.27.4-alpine"
+assert_not_contains "static-nginx has no S3Bucket" "$STATIC_NGINX" '"kind":"S3Bucket"'
 
 echo "All manifest eval tests passed."

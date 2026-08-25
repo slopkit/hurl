@@ -3,7 +3,7 @@
 let
   inherit (lib) mkIf;
 in {
-  config = mkIf (config.app ? name) (
+  config = mkIf (config.app ? name && config.app.type != "static") (
     let
       app = config.app;
 

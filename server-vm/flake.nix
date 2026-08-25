@@ -3,9 +3,13 @@
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
+    s3-operator = {
+      url = "git+https://gitlab.techtailors.net/home-server/s3-operator";
+      flake = false;
+    };
   };
 
-  outputs = inputs@{ self, nixpkgs, ... }:
+  outputs = inputs@{ self, nixpkgs, s3-operator, ... }:
     let
       system = "x86_64-linux";
 
@@ -13,6 +17,7 @@
         inherit system;
         specialArgs = {
           sshPublicKey = builtins.getEnv "PUSH_SSH_PUBLIC_KEY";
+          s3-operator-src = s3-operator;
         };
         modules = [
           ./configuration.nix

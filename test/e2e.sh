@@ -20,7 +20,7 @@ End-to-end test:
   3. Run the GitLab CI deploy job via gitlab-ci-local (shell executor)
   4. Verify each deployed app responds over HTTP
 
-By default deploys the example apps (single dockerfile, static, frontend+backend). Set DEPLOY_NIX to run one app only.
+By default deploys the example apps (single dockerfile, static S3, frontend+backend). Set DEPLOY_NIX to run one app only.
 
 Options:
   --rebuild-vm      Force rebuild of the NixOS VM image before starting

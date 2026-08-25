@@ -37,7 +37,7 @@ run_deploy_job() {
     --variable "DEPLOY_HOST=${DEPLOY_HOST}" \
     --variable "DEPLOY_SSH_PORT=${DEPLOY_SSH_PORT}" \
     --variable "SSH_KEY=${SSH_KEY}" \
-    --variable "DEPLOY_NIX=${DEPLOY_NIX}" \
+    --variable "PUSH_ROOT_DOMAIN=${PUSH_ROOT_DOMAIN:-127.0.0.1.nip.io}" \
     --variable "CONTAINER_RUNTIME=podman" \
     --variable "CONTAINER_PLATFORM=${CONTAINER_PLATFORM:-linux/amd64}" \
     --variable "CI_PIPELINE_SOURCE=web" \

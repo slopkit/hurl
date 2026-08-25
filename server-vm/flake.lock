@@ -18,7 +18,24 @@
     },
     "root": {
       "inputs": {
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "s3-operator": "s3-operator"
+      }
+    },
+    "s3-operator": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1787472325,
+        "narHash": "sha256-eaa+sgKDzaxlj5e0jgqWvRzJusOIWAMUYyVYSTUvVfs=",
+        "ref": "refs/heads/main",
+        "rev": "a156c9b938aa34d3479cb2a88f3c38508ab3750f",
+        "revCount": 6,
+        "type": "git",
+        "url": "https://gitlab.techtailors.net/home-server/s3-operator"
+      },
+      "original": {
+        "type": "git",
+        "url": "https://gitlab.techtailors.net/home-server/s3-operator"
       }
     }
   },
