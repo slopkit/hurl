@@ -88,9 +88,23 @@ deploy:example-web:
 create-release:
   stage: release
   image: registry.gitlab.com/gitlab-org/cli:latest
-  script: echo "Creating release $CI_COMMIT_TAG"
+  script:
+    - echo "Creating release $CI_COMMIT_TAG"
+    - |
+      # Move the `latest` git tag to this release so consumers can use @latest.
+      curl --silent --show-error --request DELETE \
+        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags/latest" \
+        >/dev/null || true
+      curl --silent --show-error --fail \
+        --request POST \
+        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+        --data-urlencode "tag_name=latest" \
+        --data-urlencode "ref=${CI_COMMIT_SHA}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags" \
+        >/dev/null
   rules:
-    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_TAG && $CI_COMMIT_TAG != "latest"
   release:
     tag_name: $CI_COMMIT_TAG
     description: "Release $CI_COMMIT_TAG of components in $CI_PROJECT_PATH"

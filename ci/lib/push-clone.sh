@@ -21,9 +21,9 @@ clone_push_repo() {
     echo "ERROR: Cannot clone SlopKit Push (set PUSH_CLONE_URL or run in GitLab CI)" >&2
     return 1
   }
-  ref="${PUSH_REF:-main}"
+  ref="${PUSH_REF:-latest}"
   if [ -z "$ref" ]; then
-    ref=main
+    ref=latest
   fi
   rm -rf "$clone_dir"
   git clone --depth 1 --branch "$ref" "$url" "$clone_dir"

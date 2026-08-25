@@ -6,7 +6,7 @@
 # App repos use the CI/CD catalog component:
 #
 #   include:
-#     - component: $CI_SERVER_FQDN/slopkit/push/deploy@1.0.0
+#     - component: $CI_SERVER_FQDN/slopkit/push/deploy@latest
 #       inputs:
 #         deploy_nix: deploy.nix
 #
@@ -27,7 +27,7 @@
 #   PUSH_ROOT_DOMAIN         Ingress root domain (default: apps.example.com)
 #   DOCKER_REGISTRY          Image registry (default: $CI_REGISTRY_IMAGE)
 #   PUSH_PROJECT_PATH        SlopKit Push repo path (default: slopkit/push)
-#   PUSH_REF                 SlopKit Push git ref (default: main)
+#   PUSH_REF                 SlopKit Push git ref (default: latest; this repo’s own pipelines use main)
 #   PUSH_CLONE_DIR           Checkout directory (default: .push)
 #   PUSH_CLONE_URL           Full git URL override when not using CI_JOB_TOKEN
 #   PUSH_FLAKE_INPUT         Flake input name for SlopKit Push (default: deployer)
@@ -65,11 +65,11 @@ variables:
         if [ ! -f "${clone_dir}/ci/gitlab-ci-before.sh" ]; then
           if [ -n "${PUSH_CLONE_URL:-}" ]; then
             rm -rf "$clone_dir"
-            git clone --depth 1 --branch "${PUSH_REF:-main}" "${PUSH_CLONE_URL}" "$clone_dir"
+            git clone --depth 1 --branch "${PUSH_REF:-latest}" "${PUSH_CLONE_URL}" "$clone_dir"
           elif [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
             project="${PUSH_PROJECT_PATH:-slopkit/push}"
             rm -rf "$clone_dir"
-            git clone --depth 1 --branch "${PUSH_REF:-main}" \
+            git clone --depth 1 --branch "${PUSH_REF:-latest}" \
               "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}.git" \
               "$clone_dir"
           else

@@ -196,6 +196,24 @@ wait_for_k3s() {
   die "Timed out waiting for k3s to become Ready. Check: ssh -i $SSH_KEY -p $VM_SSH_PORT deploy@127.0.0.1 'systemctl status k3s'"
 }
 
+wait_for_garage() {
+  log "Waiting for Garage and S3 CRDs"
+  local i
+  for i in $(seq 1 60); do
+    if remote_kubectl kubectl get crd s3buckets.s3.techtailors.net >/dev/null 2>&1 \
+      && remote_kubectl kubectl get deploy garage -n garage >/dev/null 2>&1; then
+      remote_kubectl kubectl rollout status deploy/garage -n garage --timeout=180s
+      log "Garage is Ready"
+      return 0
+    fi
+    if [ $((i % 6)) -eq 0 ]; then
+      log "Still waiting for Garage... ($((i * 5))s)"
+    fi
+    sleep 5
+  done
+  die "Timed out waiting for Garage. Check: ssh -i $SSH_KEY -p $VM_SSH_PORT deploy@127.0.0.1 'kubectl get all -n garage; systemctl status s3-operator'"
+}
+
 stop_vm() {
   if [ -f "$VM_PID_FILE" ]; then
     local pid

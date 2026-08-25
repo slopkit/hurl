@@ -123,6 +123,7 @@ fi
 
 wait_for_ssh deploy
 wait_for_k3s
+wait_for_garage
 
 while IFS= read -r deploy_nix; do
   export DEPLOY_NIX="$deploy_nix"
