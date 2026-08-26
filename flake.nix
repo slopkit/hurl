@@ -35,13 +35,6 @@
 
       mkAppPackage = args: (mkAppEval args).config.kubernetes.result;
 
-      wrapDeployResult = eval:
-        pkgs.runCommand "push-deploy" { } ''
-          mkdir -p $out
-          cp ${eval.config.kubernetes.result} $out/manifests.json
-          echo ${lib.escapeShellArg (builtins.toJSON (eval.config.app.staticPaths or [ ]))} > $out/static-paths.json
-        '';
-
       appPackages = {
         example = mkAppPackage { deployNix = ./apps/example/deploy.nix; };
         example-static = mkAppPackage { deployNix = ./apps/example-static/deploy.nix; };
@@ -60,27 +53,14 @@
         push-image = pushImage;
       };
 
-      lib.${system} =
-        let
-          listDeployApp = deployNix:
-            let
-              evaluated = (deployLib.callDeploy deployNix).app;
-              componentEnv = lib.foldl' (acc: component: acc // (component.env or { })) { }
-                (lib.attrValues (evaluated.components or { }));
-            in {
-              name = evaluated.name or "";
-              type = evaluated.type or "dockerfile";
-              env = (evaluated.env or { }) // componentEnv;
-              components = evaluated.components or { };
-              dockerfile = (evaluated.build or { }).dockerfile or "Dockerfile";
-            };
-        in {
-        inherit mkAppEval mkAppPackage listDeployApp;
+      lib.${system} = {
+        inherit mkAppEval mkAppPackage;
+        inherit (deployLib) listDeployApp;
         mkDeployNix = deployNix: mkAppPackage { inherit deployNix; };
 
-        listDeployEnv = deployNix: (listDeployApp deployNix).env;
+        listDeployEnv = deployNix: (deployLib.listDeployApp deployNix).env;
 
-        listComponents = deployNix: (listDeployApp deployNix).components;
+        listComponents = deployNix: (deployLib.listDeployApp deployNix).components;
 
         listStaticPaths = deployNix:
           (deployLib.callDeploy deployNix).app.staticPaths or [ ];
@@ -93,7 +73,7 @@
           imagePullSecret ? null,
           contentRevision ? null,
         }:
-          wrapDeployResult (mkAppEval {
+          mkAppPackage {
             inherit deployNix;
             extraModules = [
               (_: {
@@ -107,10 +87,10 @@
             ] ++ lib.optionals (contentRevision != null) [
               (_: { app.contentRevision = contentRevision; })
             ];
-          });
+          };
 
         mkDeployNixWithRootDomain = { deployNix, rootDomain, contentRevision ? "dev" }:
-          wrapDeployResult (mkAppEval {
+          mkAppPackage {
             inherit deployNix;
             extraModules = [
               (_: {
@@ -118,7 +98,7 @@
                 app.contentRevision = contentRevision;
               })
             ];
-          });
+          };
 
         inherit (kubenix) evalModules;
         appModules = ./modules;

@@ -45,6 +45,20 @@ let
         }) (listVariableRefs deployNix)
       );
     };
+
+  listDeployApp = deployNix:
+    let
+      evaluated = (callDeploy deployNix).app;
+      componentEnv = lib.foldl' (acc: component: acc // (component.env or { })) { }
+        (lib.attrValues (evaluated.components or { }));
+    in {
+      name = evaluated.name or "";
+      type = evaluated.type or "dockerfile";
+      env = (evaluated.env or { }) // componentEnv;
+      components = evaluated.components or { };
+      dockerfile = (evaluated.build or { }).dockerfile or "Dockerfile";
+      staticPaths = evaluated.staticPaths or [ ];
+    };
 in {
-  inherit listVariableRefs callDeploy;
+  inherit listVariableRefs callDeploy listDeployApp;
 }

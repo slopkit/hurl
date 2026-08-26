@@ -40,19 +40,8 @@ assert_eq "example-static type" '"static"' "$(run "(deployLib.callDeploy (/. + \
 STATIC_NGINX="$ROOT/test/fixtures/static-nginx-deploy.nix"
 assert_eq "static-nginx type" '"static-nginx"' "$(run "(deployLib.callDeploy (/. + \"${STATIC_NGINX#/}\")).app.type")"
 
-assert_eq "flake listDeployApp type" '"static"' "$(
-  nix eval --impure --json --expr "
-    let
-      push = builtins.getFlake \"${ROOT}\";
-    in (push.lib.x86_64-linux.listDeployApp (/. + \"${ROOT#/}/apps/example-static/deploy.nix\")).type
-  "
-)"
-assert_eq "flake listDeployApp name" '"example-static"' "$(
-  nix eval --impure --json --expr "
-    let
-      push = builtins.getFlake \"${ROOT}\";
-    in (push.lib.x86_64-linux.listDeployApp (/. + \"${ROOT#/}/apps/example-static/deploy.nix\")).name
-  "
-)"
+assert_eq "listDeployApp type" '"static"' "$(run "(deployLib.listDeployApp (/. + \"${ROOT#/}/apps/example-static/deploy.nix\")).type")"
+assert_eq "listDeployApp name" '"example-static"' "$(run "(deployLib.listDeployApp (/. + \"${ROOT#/}/apps/example-static/deploy.nix\")).name")"
+assert_eq "listDeployApp staticPaths" '["index.html"]' "$(run "(deployLib.listDeployApp (/. + \"${ROOT#/}/apps/example-static/deploy.nix\")).staticPaths")"
 
 echo "All listVariableRefs tests passed."

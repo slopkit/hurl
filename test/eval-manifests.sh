@@ -64,6 +64,7 @@ assert_contains "static ingress uses garage service" "$STATIC" '"name":"garage"'
 assert_contains "static ingress" "$STATIC" '"kind":"Ingress"'
 assert_not_contains "static has no ExternalName" "$STATIC" '"type":"ExternalName"'
 assert_not_contains "static has no nginx Deployment" "$STATIC" '"kind":"Deployment"'
+assert_not_contains "static has no Namespace" "$STATIC" '"kind":"Namespace"'
 
 STATIC_NGINX="$(eval_objects "$ROOT/test/fixtures/static-nginx-deploy.nix")"
 assert_contains "static-nginx deployment" "$STATIC_NGINX" '"kind":"Deployment"'
@@ -78,7 +79,10 @@ DEPLOY_OUT="$(nix build --impure --no-link --print-out-paths --expr "
     rootDomain = \"techtailors.net\";
   }
 ")"
-assert_contains "deploy output has manifests" "$(ls "$DEPLOY_OUT")" "manifests.json"
-assert_contains "deploy output has static paths" "$(cat "$DEPLOY_OUT/static-paths.json")" "index.html"
+if [ ! -f "$DEPLOY_OUT" ]; then
+  echo "FAIL: deploy output should be the kubenix JSON file, not a wrapped directory" >&2
+  exit 1
+fi
+assert_contains "deploy output is kubenix JSON" "$(cat "$DEPLOY_OUT")" '"kind":"S3Bucket"'
 
 echo "All manifest eval tests passed."

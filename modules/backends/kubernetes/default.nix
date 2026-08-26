@@ -22,10 +22,6 @@ in {
           };
         };
     in {
-      kubernetes.resources.namespaces.${app.name} = {
-        metadata.name = app.name;
-      };
-
       kubernetes.resources.services = lib.mkIf (app.type != "static") (
         lib.mapAttrs (name: component: {
           metadata.namespace = app.name;

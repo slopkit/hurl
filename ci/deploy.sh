@@ -211,9 +211,12 @@ resolve_manifests() {
 }
 
 apply_manifests() {
-  local manifest
+  local manifest push_dir
   manifest="$(resolve_manifests)" || exit 1
-  kubectl apply -f "$manifest"
+  push_dir="$(resolve_push_flake_path 2>/dev/null || echo "${PUSH_FLAKE:-${PUSH_CLONE_DIR:-.push}}")"
+  # shellcheck source=apply-manifests.sh
+  . "${push_dir}/ci/apply-manifests.sh"
+  apply_k8s_manifests "$manifest"
 }
 
 registry_host() {
@@ -281,8 +284,8 @@ validate_deploy_env() {
   local app_json empty=() env_json
   app_json="$(nix eval --impure --json --expr "
     let
-      pushFlake = builtins.getFlake \"${PUSH_FLAKE}\";
-    in pushFlake.lib.x86_64-linux.listDeployApp (/. + \"${DEPLOY_NIX_ABS#/}\")
+      deployLib = import \"${PUSH_FLAKE}/lib/normalize-deploy.nix\" {};
+    in deployLib.listDeployApp (/. + \"${DEPLOY_NIX_ABS#/}\")
   ")" || {
     echo "ERROR: failed to evaluate $DEPLOY_NIX" >&2
     exit 1
@@ -292,6 +295,7 @@ validate_deploy_env() {
   APP_TYPE="$(jq -r '.type' <<<"$app_json")"
   COMPONENTS_JSON="$(jq -c '.components' <<<"$app_json")"
   DOCKERFILE="$(jq -r '.dockerfile' <<<"$app_json")"
+  STATIC_PATHS_JSON="$(jq -c '.staticPaths' <<<"$app_json")"
   env_json="$(jq -c '.env' <<<"$app_json")"
 
   if [ -z "$APP_NAME" ] || [ "$APP_NAME" = "null" ]; then
@@ -323,7 +327,7 @@ validate_deploy_env() {
     echo "--- Environment: ${count} variable(s) ---"
   fi
 
-  export DEPLOY_NIX_ABS PUSH_FLAKE APP_NAME APP_TYPE COMPONENTS_JSON DOCKERFILE
+  export DEPLOY_NIX_ABS PUSH_FLAKE APP_NAME APP_TYPE COMPONENTS_JSON DOCKERFILE STATIC_PATHS_JSON
 }
 
 maybe_login_container_registry() {
@@ -416,17 +420,11 @@ finish_static_nginx_deploy() {
 
 finish_static_s3_deploy() {
   is_static_s3_deploy || return 0
-  local push_dir paths_file paths_json
+  local push_dir
   push_dir="$(resolve_push_flake_path 2>/dev/null || echo "${PUSH_FLAKE:-${PUSH_CLONE_DIR:-.push}}")"
-  paths_file="${BUILD_DIR}/result/static-paths.json"
-  if [ ! -f "$paths_file" ]; then
-    echo "ERROR: missing $paths_file (manifest nix build should write staticPaths)" >&2
-    return 1
-  fi
-  paths_json="$(cat "$paths_file")"
   # shellcheck source=populate-static-s3.sh
   . "${push_dir}/ci/populate-static-s3.sh"
-  populate_static_s3 "$APP_NAME" "$APP_NAME" "$APP_DIR" "$paths_json"
+  populate_static_s3 "$APP_NAME" "$APP_NAME" "$APP_DIR" "$STATIC_PATHS_JSON"
 }
 
 finish_static_deploy() {
@@ -481,26 +479,14 @@ elif [ -n "$VM_HOST" ]; then
     SSH_COMMON=(-i "$SSH_KEY" "${SSH_COMMON[@]}")
   fi
   SSH_OPTS=(-p "${DEPLOY_SSH_PORT:-22}" "${SSH_COMMON[@]}")
-  KUBECTL="KUBECONFIG=${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml} kubectl"
 
-  manifest="$(resolve_manifests)" || exit 1
-  remote_manifest_dir="/home/deploy/$APP_NAME-manifests"
+  KUBECONFIG="$(mktemp)"
+  ssh "${SSH_OPTS[@]}" "$VM_HOST" "cat /etc/rancher/k3s/k3s.yaml" >"$KUBECONFIG"
+  chmod 600 "$KUBECONFIG"
+  sed -i "s#:6443#:${DEPLOY_K8S_PORT:-16443}#" "$KUBECONFIG"
+  export KUBECONFIG
 
-  if [ -f "$manifest" ]; then
-    ssh "${SSH_OPTS[@]}" "$VM_HOST" "$KUBECTL apply -f -" <"$manifest"
-  else
-    tar -C "$manifest" -cf - . | ssh "${SSH_OPTS[@]}" "$VM_HOST" \
-      "rm -rf $remote_manifest_dir && mkdir -p $remote_manifest_dir && tar -C $remote_manifest_dir -xf - && $KUBECTL apply -f $remote_manifest_dir/"
-  fi
-
-  if [ -z "${KUBECONFIG:-}" ]; then
-    KUBECONFIG="$(mktemp)"
-    ssh "${SSH_OPTS[@]}" "$VM_HOST" "cat /etc/rancher/k3s/k3s.yaml" >"$KUBECONFIG"
-    chmod 600 "$KUBECONFIG"
-    sed -i "s#:6443#:${DEPLOY_K8S_PORT:-16443}#" "$KUBECONFIG"
-    export KUBECONFIG
-  fi
-
+  apply_manifests
   if is_static_s3_deploy || is_static_nginx_deploy; then
     finish_static_deploy
   fi
