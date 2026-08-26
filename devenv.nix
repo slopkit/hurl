@@ -15,6 +15,7 @@ in
     openssh
     curl
     jq
+    rclone
     zellij
     regctl
     nix

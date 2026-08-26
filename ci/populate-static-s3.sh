@@ -1,52 +1,158 @@
 #!/usr/bin/env bash
-# Upload static-site files to the app S3 bucket using in-cluster rclone.
+# Upload static-site files to the app S3 bucket.
+# Prefer rclone on the runner (S3 API). If that is not configured or fails,
+# fall back to an in-cluster rclone pod.
 set -euo pipefail
 
-populate_static_s3() {
-  local namespace="${1:?"namespace required"}"
-  local app_name="${2:?"app name required"}"
-  local app_dir="${3:?"app dir required"}"
-  local push_flake="${4:?"push flake path required"}"
-  local deploy_nix_abs="${5:?"deploy.nix path required"}"
+# Rewrite a Kubernetes in-cluster URL (foo.bar.svc[:port]) to a ClusterIP URL.
+static_s3_rewrite_cluster_dns() {
+  local url="${1:?url required}"
+  local cluster_ip="${2:?cluster IP required}"
+  local scheme rest hostport host port path=""
 
-  local secret="${app_name}-s3"
-  local loader="${app_name}-s3-loader"
-  local paths_json
+  case "$url" in
+    http://*|https://*) ;;
+    *)
+      printf '%s\n' "$url"
+      return 0
+      ;;
+  esac
 
-  paths_json="$(nix eval --impure --json --expr "
-    let
-      pushFlake = builtins.getFlake \"${push_flake}\";
-    in pushFlake.lib.x86_64-linux.listStaticPaths (/. + \"${deploy_nix_abs#/}\")
-  ")" || {
-    echo "ERROR: failed to read app.staticPaths from $deploy_nix_abs" >&2
+  scheme="${url%%://*}"
+  rest="${url#*://}"
+  hostport="${rest%%/*}"
+  if [ "$hostport" != "$rest" ]; then
+    path="/${rest#*/}"
+  fi
+  if [[ "$hostport" == *:* ]]; then
+    host="${hostport%%:*}"
+    port="${hostport#*:}"
+  else
+    host="$hostport"
+    port=""
+  fi
+
+  case "$host" in
+    *.svc.cluster.local|*.svc)
+      if [ -n "$port" ]; then
+        printf '%s://%s:%s%s\n' "$scheme" "$cluster_ip" "$port" "$path"
+      else
+        printf '%s://%s%s\n' "$scheme" "$cluster_ip" "$path"
+      fi
+      ;;
+    *)
+      printf '%s\n' "$url"
+      ;;
+  esac
+}
+
+static_s3_cluster_ns_svc() {
+  local url="${1:?url required}"
+  local rest hostport host
+
+  rest="${url#*://}"
+  hostport="${rest%%/*}"
+  host="${hostport%%:*}"
+  case "$host" in
+    *.svc.cluster.local) host="${host%.svc.cluster.local}" ;;
+    *.svc) host="${host%.svc}" ;;
+    *) return 1 ;;
+  esac
+  if [[ "$host" != *.* ]]; then
     return 1
-  }
+  fi
+  printf '%s %s\n' "${host#*.}" "${host%%.*}"
+}
 
-  local path_count
-  path_count="$(jq 'length' <<<"$paths_json")"
-  if [ "$path_count" -eq 0 ]; then
-    echo "ERROR: app.staticPaths is empty for static deploy" >&2
+static_s3_secret_field() {
+  local json="$1" key="$2"
+  local b64
+  b64="$(jq -r --arg k "$key" '.data[$k] // empty' <<<"$json")"
+  [ -n "$b64" ] || return 1
+  base64 -d <<<"$b64"
+}
+
+static_s3_rclone() {
+  if command -v rclone >/dev/null 2>&1; then
+    rclone "$@"
+  else
+    nix run --impure nixpkgs#rclone -- "$@"
+  fi
+}
+
+static_s3_runner_endpoint() {
+  local secret_endpoint="$1"
+  if [ -n "${PUSH_S3_ENDPOINT:-}" ]; then
+    printf '%s\n' "$PUSH_S3_ENDPOINT"
+    return 0
+  fi
+  local ns_svc ns svc ip
+  ns_svc="$(static_s3_cluster_ns_svc "$secret_endpoint")" || {
+    printf '%s\n' "$secret_endpoint"
+    return 0
+  }
+  ns="${ns_svc%% *}"
+  svc="${ns_svc#* }"
+  ip="$(kubectl get svc "$svc" -n "$ns" -o jsonpath='{.spec.clusterIP}' 2>/dev/null || true)"
+  if [ -z "$ip" ] || [ "$ip" = "None" ]; then
+    printf '%s\n' "$secret_endpoint"
+    return 0
+  fi
+  static_s3_rewrite_cluster_dns "$secret_endpoint" "$ip"
+}
+
+static_s3_try_direct() {
+  local namespace="$1" secret="$2" app_dir="$3" paths_json="$4"
+  local json endpoint bucket region access secret_key stage relpath src parent
+
+  if ! command -v rclone >/dev/null 2>&1 && ! command -v nix >/dev/null 2>&1; then
+    echo "  direct upload skipped: rclone (and nix) not available" >&2
     return 1
   fi
 
-  echo "--- Waiting for S3Bucket ${app_name} ---"
-  kubectl wait --for=jsonpath='{.status.ready}'=true \
-    "s3bucket.s3.techtailors.net/${app_name}" -n "$namespace" --timeout=180s
+  json="$(kubectl get secret "$secret" -n "$namespace" -o json)" || return 1
+  access="$(static_s3_secret_field "$json" AWS_ACCESS_KEY_ID)" || return 1
+  secret_key="$(static_s3_secret_field "$json" AWS_SECRET_ACCESS_KEY)" || return 1
+  endpoint="$(static_s3_secret_field "$json" AWS_ENDPOINT_URL)" || return 1
+  bucket="$(static_s3_secret_field "$json" BUCKET)" || return 1
+  region="$(static_s3_secret_field "$json" AWS_DEFAULT_REGION || true)"
+  region="${region:-garage}"
+  endpoint="$(static_s3_runner_endpoint "$endpoint")"
 
-  echo "--- Waiting for secret ${secret} ---"
-  local i
-  for i in $(seq 1 60); do
-    if kubectl get secret "$secret" -n "$namespace" >/dev/null 2>&1; then
-      break
-    fi
-    if [ "$i" -eq 60 ]; then
-      echo "ERROR: secret ${secret} not created" >&2
+  echo "  endpoint: $endpoint"
+  stage="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf $(printf '%q' "$stage")" RETURN
+
+  while IFS= read -r relpath; do
+    [ -n "$relpath" ] || continue
+    src="${app_dir}/${relpath}"
+    if [ ! -f "$src" ]; then
+      echo "ERROR: static path missing on runner: $src" >&2
       return 1
     fi
-    sleep 2
-  done
+    parent="$(dirname "$relpath")"
+    mkdir -p "${stage}/${parent}"
+    cp "$src" "${stage}/${relpath}"
+    echo "  staged ${relpath}"
+  done < <(jq -r '.[]' <<<"$paths_json")
 
-  echo "--- Uploading ${path_count} file(s) to S3 ---"
+  export RCLONE_CONFIG_DST_TYPE=s3
+  export RCLONE_CONFIG_DST_PROVIDER=Other
+  export RCLONE_CONFIG_DST_ACCESS_KEY_ID="$access"
+  export RCLONE_CONFIG_DST_SECRET_ACCESS_KEY="$secret_key"
+  export RCLONE_CONFIG_DST_ENDPOINT="$endpoint"
+  export RCLONE_CONFIG_DST_REGION="$region"
+  export RCLONE_CONFIG_DST_FORCE_PATH_STYLE=true
+  static_s3_rclone copy "$stage" "dst:${bucket}" --s3-endpoint "$endpoint"
+}
+
+static_s3_upload_via_pod() {
+  local namespace="$1" app_name="$2" app_dir="$3" paths_json="$4"
+  local secret="${app_name}-s3"
+  local loader="${app_name}-s3-loader"
+  local relpath src parent
+
   kubectl delete pod "$loader" -n "$namespace" --ignore-not-found=true --wait=false >/dev/null 2>&1 || true
 
   kubectl run "$loader" \
@@ -70,12 +176,11 @@ populate_static_s3() {
 
   while IFS= read -r relpath; do
     [ -n "$relpath" ] || continue
-    local src="${app_dir}/${relpath}"
+    src="${app_dir}/${relpath}"
     if [ ! -f "$src" ]; then
       echo "ERROR: static path missing on runner: $src" >&2
       return 1
     fi
-    local parent
     parent="$(dirname "$relpath")"
     kubectl exec -n "$namespace" "$loader" -- mkdir -p "/tmp/content/${parent}"
     kubectl cp "$src" "${namespace}/${loader}:/tmp/content/${relpath}"
@@ -95,5 +200,56 @@ populate_static_s3() {
   '
 
   kubectl delete pod "$loader" -n "$namespace" --wait=false >/dev/null
+}
+
+populate_static_s3() {
+  local namespace="${1:?"namespace required"}"
+  local app_name="${2:?"app name required"}"
+  local app_dir="${3:?"app dir required"}"
+  local push_flake="${4:?"push flake path required"}"
+  local deploy_nix_abs="${5:?"deploy.nix path required"}"
+
+  local secret="${app_name}-s3"
+  local paths_json path_count i
+
+  paths_json="$(nix eval --impure --json --expr "
+    let
+      pushFlake = builtins.getFlake \"${push_flake}\";
+    in pushFlake.lib.x86_64-linux.listStaticPaths (/. + \"${deploy_nix_abs#/}\")
+  ")" || {
+    echo "ERROR: failed to read app.staticPaths from $deploy_nix_abs" >&2
+    return 1
+  }
+
+  path_count="$(jq 'length' <<<"$paths_json")"
+  if [ "$path_count" -eq 0 ]; then
+    echo "ERROR: app.staticPaths is empty for static deploy" >&2
+    return 1
+  fi
+
+  echo "--- Waiting for S3Bucket ${app_name} ---"
+  kubectl wait --for=jsonpath='{.status.ready}'=true \
+    "s3bucket.s3.techtailors.net/${app_name}" -n "$namespace" --timeout=180s
+
+  echo "--- Waiting for secret ${secret} ---"
+  for i in $(seq 1 60); do
+    if kubectl get secret "$secret" -n "$namespace" >/dev/null 2>&1; then
+      break
+    fi
+    if [ "$i" -eq 60 ]; then
+      echo "ERROR: secret ${secret} not created" >&2
+      return 1
+    fi
+    sleep 2
+  done
+
+  echo "--- Uploading ${path_count} file(s) to S3 ---"
+  if static_s3_try_direct "$namespace" "$secret" "$app_dir" "$paths_json"; then
+    echo "--- S3 upload complete ---"
+    return 0
+  fi
+
+  echo "Direct S3 upload failed; falling back to in-cluster rclone"
+  static_s3_upload_via_pod "$namespace" "$app_name" "$app_dir" "$paths_json"
   echo "--- S3 upload complete ---"
 }

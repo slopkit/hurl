@@ -31,6 +31,7 @@
 #   PUSH_CLONE_DIR           Checkout directory (default: .push)
 #   PUSH_CLONE_URL           Full git URL override when not using CI_JOB_TOKEN
 #   PUSH_FLAKE_INPUT         Flake input name for SlopKit Push (default: deployer)
+#   PUSH_S3_ENDPOINT         S3 API URL for runner uploads (default: secret endpoint, ClusterIP if in-cluster DNS)
 #   REGISTRY_PULL_USER       Group deploy token for registry pull/push + imagePullSecrets
 #   REGISTRY_PULL_PASSWORD   Group deploy token password
 #   REGISTRY_PUSH_USER       Optional override for image push login

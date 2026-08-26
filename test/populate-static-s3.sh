@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Unit tests for static S3 upload: direct from the runner, pod fallback.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=ci/populate-static-s3.sh
+. "$ROOT/ci/populate-static-s3.sh"
+
+fail() {
+  echo "FAIL: $*" >&2
+  exit 1
+}
+
+assert_eq() {
+  local label="$1" got="$2" want="$3"
+  if [ "$got" != "$want" ]; then
+    fail "$label: got $(printf %q "$got") want $(printf %q "$want")"
+  fi
+  echo "ok: $label"
+}
+
+assert_eq "cluster DNS rewrites to ClusterIP" \
+  "$(static_s3_rewrite_cluster_dns "http://garage.garage.svc:3900" "10.43.0.10")" \
+  "http://10.43.0.10:3900"
+
+assert_eq "cluster.local DNS rewrites to ClusterIP" \
+  "$(static_s3_rewrite_cluster_dns "http://garage.garage.svc.cluster.local:3900" "10.43.0.10")" \
+  "http://10.43.0.10:3900"
+
+assert_eq "public endpoint is unchanged" \
+  "$(static_s3_rewrite_cluster_dns "https://static.techtailors.net" "10.43.0.10")" \
+  "https://static.techtailors.net"
+
+got="$(PUSH_S3_ENDPOINT="https://static.techtailors.net" static_s3_runner_endpoint "http://garage.garage.svc:3900")"
+assert_eq "PUSH_S3_ENDPOINT wins over cluster DNS" "$got" "https://static.techtailors.net"
+
+WORKDIR="$(mktemp -d)"
+trap 'rm -rf "$WORKDIR"' EXIT
+mkdir -p "$WORKDIR/app" "$WORKDIR/bin" "$WORKDIR/logs"
+printf 'hello\n' >"$WORKDIR/app/index.html"
+: >"$WORKDIR/logs/kubectl"
+: >"$WORKDIR/logs/rclone"
+
+cat >"$WORKDIR/bin/nix" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = eval ]; then
+  printf '%s\n' '["index.html"]'
+  exit 0
+fi
+echo "unexpected nix $*" >&2
+exit 1
+EOF
+
+cat >"$WORKDIR/bin/kubectl" <<EOF
+#!/usr/bin/env bash
+echo "kubectl \$*" >>"$WORKDIR/logs/kubectl"
+args=" \$* "
+if [[ "\$args" == *" wait "* ]]; then
+  exit 0
+fi
+if [[ "\$args" == *" get secret "* ]]; then
+  # data values are base64("gk"), base64("sk"), base64(endpoint), base64("garage"), base64("bucket")
+  cat <<'JSON'
+{"data":{
+  "AWS_ACCESS_KEY_ID":"Z2s=",
+  "AWS_SECRET_ACCESS_KEY":"c2s=",
+  "AWS_ENDPOINT_URL":"aHR0cDovL2dhcmFnZS5nYXJhZ2Uuc3ZjOjM5MDA=",
+  "AWS_DEFAULT_REGION":"Z2FyYWdl",
+  "BUCKET":"YnVja2V0"
+}}
+JSON
+  exit 0
+fi
+if [[ "\$args" == *" get svc "* ]] || [[ "\$args" == *" get service "* ]]; then
+  printf '%s\n' "10.43.0.10"
+  exit 0
+fi
+if [[ "\$args" == *" run "* ]]; then
+  echo run >>"$WORKDIR/logs/kubectl-run"
+  exit 0
+fi
+exit 0
+EOF
+
+cat >"$WORKDIR/bin/rclone" <<EOF
+#!/usr/bin/env bash
+echo "rclone \$*" >>"$WORKDIR/logs/rclone"
+if [ "\${RCLONE_FAIL:-}" = 1 ]; then
+  echo "rclone simulated failure" >&2
+  exit 1
+fi
+exit 0
+EOF
+chmod +x "$WORKDIR/bin/nix" "$WORKDIR/bin/kubectl" "$WORKDIR/bin/rclone"
+
+export PATH="$WORKDIR/bin:$PATH"
+export PUSH_S3_ENDPOINT=""
+
+rm -f "$WORKDIR/logs/kubectl-run"
+populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$ROOT" "$ROOT/apps/example-static/deploy.nix"
+if [ -f "$WORKDIR/logs/kubectl-run" ]; then
+  fail "direct upload should not start an in-cluster rclone pod"
+fi
+if ! grep -q 'copy' "$WORKDIR/logs/rclone"; then
+  fail "direct upload should run rclone copy"
+fi
+if ! grep -q '10.43.0.10' "$WORKDIR/logs/rclone"; then
+  fail "direct upload should target the ClusterIP rewrite of garage.garage.svc"
+fi
+echo "ok: direct upload uses rclone and skips the loader pod"
+
+rm -f "$WORKDIR/logs/kubectl-run"
+: >"$WORKDIR/logs/rclone"
+RCLONE_FAIL=1 populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$ROOT" "$ROOT/apps/example-static/deploy.nix" \
+  || fail "pod fallback should succeed after rclone fails"
+if [ ! -f "$WORKDIR/logs/kubectl-run" ]; then
+  fail "failed direct upload should fall back to kubectl run (in-cluster rclone)"
+fi
+echo "ok: rclone failure falls back to in-cluster pod"
+
+rm -f "$WORKDIR/logs/kubectl-run"
+: >"$WORKDIR/logs/rclone"
+mkdir -p "$WORKDIR/bin-no-rclone"
+ln -sf "$WORKDIR/bin/nix" "$WORKDIR/bin-no-rclone/nix"
+ln -sf "$WORKDIR/bin/kubectl" "$WORKDIR/bin-no-rclone/kubectl"
+PATH="$WORKDIR/bin-no-rclone:${PATH#"$WORKDIR/bin:"}" \
+  populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$ROOT" "$ROOT/apps/example-static/deploy.nix" \
+  || fail "missing rclone should fall back to the in-cluster pod"
+if [ ! -f "$WORKDIR/logs/kubectl-run" ]; then
+  fail "missing rclone should fall back to kubectl run"
+fi
+echo "ok: missing rclone falls back to in-cluster pod"
+
+echo "All static S3 upload tests passed."
