@@ -91,16 +91,6 @@ create-release:
   tags: [kubernetes, k8s]
   script:
     - echo "Creating release $CI_COMMIT_TAG"
-    - |
-      # Move the `latest` git tag to this release so consumers can use @latest.
-      # gitlab-org/cli has glab, not curl.
-      export GITLAB_TOKEN="${CI_JOB_TOKEN}"
-      glab api --hostname "${CI_SERVER_FQDN}" --method DELETE \
-        "projects/${CI_PROJECT_ID}/repository/tags/latest" >/dev/null || true
-      glab api --hostname "${CI_SERVER_FQDN}" --method POST \
-        "projects/${CI_PROJECT_ID}/repository/tags" \
-        -f tag_name=latest \
-        -f ref="${CI_COMMIT_SHA}"
   rules:
     - if: $CI_COMMIT_TAG && $CI_COMMIT_TAG != "latest"
   release:
