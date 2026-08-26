@@ -70,4 +70,15 @@ assert_contains "static-nginx deployment" "$STATIC_NGINX" '"kind":"Deployment"'
 assert_contains "static-nginx nginx image" "$STATIC_NGINX" "nginx:1.27.4-alpine"
 assert_not_contains "static-nginx has no S3Bucket" "$STATIC_NGINX" '"kind":"S3Bucket"'
 
+DEPLOY_OUT="$(nix build --impure --no-link --print-out-paths --expr "
+  let
+    push = builtins.getFlake \"${ROOT}\";
+  in push.lib.x86_64-linux.mkDeployNixWithRootDomain {
+    deployNix = /. + \"${ROOT#/}/apps/example-static/deploy.nix\";
+    rootDomain = \"techtailors.net\";
+  }
+")"
+assert_contains "deploy output has manifests" "$(ls "$DEPLOY_OUT")" "manifests.json"
+assert_contains "deploy output has static paths" "$(cat "$DEPLOY_OUT/static-paths.json")" "index.html"
+
 echo "All manifest eval tests passed."

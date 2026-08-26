@@ -35,4 +35,24 @@ assert_eq "discovers variable refs" '["MY_SECRET"]' "$(run "deployLib.listVariab
 STATIC="$ROOT/test/fixtures/static-deploy.nix"
 assert_eq "plain attrset has no variable refs" "[]" "$(run "deployLib.listVariableRefs (/. + \"${STATIC#/}\")")"
 
+assert_eq "example type" '"dockerfile"' "$(run "(deployLib.callDeploy (/. + \"${GOOD#/}\")).app.type")"
+assert_eq "example-static type" '"static"' "$(run "(deployLib.callDeploy (/. + \"${ROOT#/}/apps/example-static/deploy.nix\")).app.type")"
+STATIC_NGINX="$ROOT/test/fixtures/static-nginx-deploy.nix"
+assert_eq "static-nginx type" '"static-nginx"' "$(run "(deployLib.callDeploy (/. + \"${STATIC_NGINX#/}\")).app.type")"
+
+assert_eq "flake listDeployApp type" '"static"' "$(
+  nix eval --impure --json --expr "
+    let
+      push = builtins.getFlake \"${ROOT}\";
+    in (push.lib.x86_64-linux.listDeployApp (/. + \"${ROOT#/}/apps/example-static/deploy.nix\")).type
+  "
+)"
+assert_eq "flake listDeployApp name" '"example-static"' "$(
+  nix eval --impure --json --expr "
+    let
+      push = builtins.getFlake \"${ROOT}\";
+    in (push.lib.x86_64-linux.listDeployApp (/. + \"${ROOT#/}/apps/example-static/deploy.nix\")).name
+  "
+)"
+
 echo "All listVariableRefs tests passed."

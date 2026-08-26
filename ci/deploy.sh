@@ -25,7 +25,6 @@ set -euo pipefail
 DEPLOY_NIX="${1:?"Usage: $0 <deploy-nix-path> [vm-host]"}"
 VM_HOST="${2:-}"
 APP_DIR="$(dirname "$DEPLOY_NIX")"
-APP_NAME="$(grep -oP 'name\s*=\s*"\K[^"]+' "$DEPLOY_NIX" | head -1)"
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 
 DEFAULT_SSH_KEY="$REPO_ROOT/test/state/ssh/id_ed25519"
@@ -37,13 +36,7 @@ if [ -z "${DEPLOY_SSH_PORT:-}" ] && [[ "${VM_HOST:-}" == *"127.0.0.1"* ]]; then
   DEPLOY_SSH_PORT=2222
 fi
 
-if [ -z "$APP_NAME" ]; then
-  echo "ERROR: Could not extract app name from $DEPLOY_NIX"
-  exit 1
-fi
-
-echo "=== Deploying $APP_NAME ==="
-echo "  deploy.nix: $DEPLOY_NIX"
+echo "=== Deploying $DEPLOY_NIX ==="
 echo "  app dir:    $APP_DIR"
 echo "  repo root:  $REPO_ROOT"
 
@@ -132,7 +125,7 @@ resolve_root_domain() {
 }
 
 deploy_nix_type_is() {
-  grep -qE "type[[:space:]]*=[[:space:]]*\"${1}\"" "$DEPLOY_NIX"
+  [ "${APP_TYPE:?}" = "$1" ]
 }
 
 ensure_static_image_on_vm() {
@@ -245,6 +238,7 @@ resolve_registry_pull_credentials() {
 }
 
 ensure_registry_pull_secret() {
+  is_static_s3_deploy && return 0
   resolve_registry_pull_credentials || return 0
   command -v kubectl >/dev/null 2>&1 || return 0
 
@@ -284,15 +278,30 @@ validate_deploy_env() {
   DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
   PUSH_FLAKE="$(resolve_push_flake_path)" || exit 1
 
-  local env_json empty=()
-  env_json="$(nix eval --impure --json --expr "
+  local app_json empty=() env_json
+  app_json="$(nix eval --impure --json --expr "
     let
       pushFlake = builtins.getFlake \"${PUSH_FLAKE}\";
-    in pushFlake.lib.x86_64-linux.listDeployEnv (/. + \"${DEPLOY_NIX_ABS#/}\")
+    in pushFlake.lib.x86_64-linux.listDeployApp (/. + \"${DEPLOY_NIX_ABS#/}\")
   ")" || {
-    echo "ERROR: failed to evaluate app.env from $DEPLOY_NIX" >&2
+    echo "ERROR: failed to evaluate $DEPLOY_NIX" >&2
     exit 1
   }
+
+  APP_NAME="$(jq -r '.name' <<<"$app_json")"
+  APP_TYPE="$(jq -r '.type' <<<"$app_json")"
+  COMPONENTS_JSON="$(jq -c '.components' <<<"$app_json")"
+  DOCKERFILE="$(jq -r '.dockerfile' <<<"$app_json")"
+  env_json="$(jq -c '.env' <<<"$app_json")"
+
+  if [ -z "$APP_NAME" ] || [ "$APP_NAME" = "null" ]; then
+    echo "ERROR: app.name missing from $DEPLOY_NIX" >&2
+    exit 1
+  fi
+  if [ -z "$APP_TYPE" ] || [ "$APP_TYPE" = "null" ]; then
+    echo "ERROR: app.type missing from $DEPLOY_NIX" >&2
+    exit 1
+  fi
 
   while read -r key; do
     local value
@@ -314,10 +323,28 @@ validate_deploy_env() {
     echo "--- Environment: ${count} variable(s) ---"
   fi
 
-  export DEPLOY_NIX_ABS PUSH_FLAKE
+  export DEPLOY_NIX_ABS PUSH_FLAKE APP_NAME APP_TYPE COMPONENTS_JSON DOCKERFILE
+}
+
+maybe_login_container_registry() {
+  if [ "$APP_TYPE" = "static" ]; then
+    echo "Skipping registry login (static S3 deploy)"
+    return 0
+  fi
+  local login_script="${PUSH_FLAKE}/ci/registry-login.sh"
+  if [ -f "$login_script" ]; then
+    # shellcheck source=registry-login.sh
+    . "$login_script"
+    login_container_registry
+  elif [ -n "${CI_REGISTRY:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ]; then
+    echo "$CI_REGISTRY_PASSWORD" | "$CONTAINER_RUNTIME" login \
+      -u "${CI_REGISTRY_USER:-gitlab-ci-token}" --password-stdin "$CI_REGISTRY"
+  fi
 }
 
 validate_deploy_env
+echo "=== Deploying $APP_NAME ($APP_TYPE) ==="
+maybe_login_container_registry
 
 CONTENT_REVISION="${CI_COMMIT_SHORT_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}"
 export CONTENT_REVISION
@@ -351,15 +378,9 @@ build_and_push_image() {
 
 IMAGE=""
 IMAGES_NIX=""
-if grep -q 'type\s*=\s*"dockerfile"' "$DEPLOY_NIX"; then
+if [ "$APP_TYPE" = "dockerfile" ]; then
   REGISTRY="${DOCKER_REGISTRY:-${CI_REGISTRY_IMAGE:-ghcr.io/push}}"
   COMMIT="${GIT_COMMIT:-${CI_COMMIT_SHA:-$(git rev-parse HEAD 2>/dev/null || echo latest)}}"
-
-  COMPONENTS_JSON="$(nix eval --impure --json --expr "
-    let
-      pushFlake = builtins.getFlake \"${PUSH_FLAKE}\";
-    in pushFlake.lib.x86_64-linux.listComponents (/. + \"${DEPLOY_NIX_ABS#/}\")
-  ")" || COMPONENTS_JSON="{}"
 
   if [ "$(jq 'length' <<<"$COMPONENTS_JSON")" -gt 0 ]; then
     while read -r name; do
@@ -370,10 +391,6 @@ if grep -q 'type\s*=\s*"dockerfile"' "$DEPLOY_NIX"; then
       IMAGES_NIX+=" ${name} = \"${component_image}\";"
     done < <(jq -r 'keys[]' <<<"$COMPONENTS_JSON")
   else
-    DOCKERFILE="Dockerfile"
-    if grep -q 'dockerfile\s*=' "$DEPLOY_NIX"; then
-      DOCKERFILE=$(grep -oP 'dockerfile\s*=\s*"\K[^"]+' "$DEPLOY_NIX" || echo "Dockerfile")
-    fi
     IMAGE="$REGISTRY/$APP_NAME:$COMMIT"
     build_and_push_image "$IMAGE" "$APP_DIR/$DOCKERFILE" "$APP_DIR"
   fi
@@ -399,11 +416,17 @@ finish_static_nginx_deploy() {
 
 finish_static_s3_deploy() {
   is_static_s3_deploy || return 0
-  local push_dir
+  local push_dir paths_file paths_json
   push_dir="$(resolve_push_flake_path 2>/dev/null || echo "${PUSH_FLAKE:-${PUSH_CLONE_DIR:-.push}}")"
+  paths_file="${BUILD_DIR}/result/static-paths.json"
+  if [ ! -f "$paths_file" ]; then
+    echo "ERROR: missing $paths_file (manifest nix build should write staticPaths)" >&2
+    return 1
+  fi
+  paths_json="$(cat "$paths_file")"
   # shellcheck source=populate-static-s3.sh
   . "${push_dir}/ci/populate-static-s3.sh"
-  populate_static_s3 "$APP_NAME" "$APP_NAME" "$APP_DIR" "$PUSH_FLAKE" "$DEPLOY_NIX_ABS"
+  populate_static_s3 "$APP_NAME" "$APP_NAME" "$APP_DIR" "$paths_json"
 }
 
 finish_static_deploy() {

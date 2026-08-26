@@ -206,20 +206,10 @@ populate_static_s3() {
   local namespace="${1:?"namespace required"}"
   local app_name="${2:?"app name required"}"
   local app_dir="${3:?"app dir required"}"
-  local push_flake="${4:?"push flake path required"}"
-  local deploy_nix_abs="${5:?"deploy.nix path required"}"
+  local paths_json="${4:?"staticPaths JSON required"}"
 
   local secret="${app_name}-s3"
-  local paths_json path_count i
-
-  paths_json="$(nix eval --impure --json --expr "
-    let
-      pushFlake = builtins.getFlake \"${push_flake}\";
-    in pushFlake.lib.x86_64-linux.listStaticPaths (/. + \"${deploy_nix_abs#/}\")
-  ")" || {
-    echo "ERROR: failed to read app.staticPaths from $deploy_nix_abs" >&2
-    return 1
-  }
+  local path_count i
 
   path_count="$(jq 'length' <<<"$paths_json")"
   if [ "$path_count" -eq 0 ]; then

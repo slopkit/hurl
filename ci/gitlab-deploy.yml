@@ -85,19 +85,6 @@ variables:
 
 .push:setup:
   extends: .push:ci-before
-  before_script:
-    - !reference [.push:ci-before, before_script]
-    - |
-      # shellcheck source=ci/registry-login.sh
-      . "${PUSH_CLONE_DIR:-.push}/ci/registry-login.sh" 2>/dev/null \
-        || . ci/registry-login.sh 2>/dev/null \
-        || true
-      if declare -F login_container_registry >/dev/null; then
-        login_container_registry
-      elif [ -n "${CI_REGISTRY:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ]; then
-        echo "$CI_REGISTRY_PASSWORD" | podman login -u "${CI_REGISTRY_USER:-gitlab-ci-token}" \
-          --password-stdin "$CI_REGISTRY"
-      fi
 
 .push:deploy:
   extends: .push:setup

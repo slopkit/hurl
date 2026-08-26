@@ -41,13 +41,11 @@ printf 'hello\n' >"$WORKDIR/app/index.html"
 : >"$WORKDIR/logs/kubectl"
 : >"$WORKDIR/logs/rclone"
 
-cat >"$WORKDIR/bin/nix" <<'EOF'
+: >"$WORKDIR/logs/nix"
+cat >"$WORKDIR/bin/nix" <<EOF
 #!/usr/bin/env bash
-if [ "${1:-}" = eval ]; then
-  printf '%s\n' '["index.html"]'
-  exit 0
-fi
-echo "unexpected nix $*" >&2
+echo "nix \$*" >>"$WORKDIR/logs/nix"
+echo "unexpected nix \$*" >&2
 exit 1
 EOF
 
@@ -96,8 +94,13 @@ chmod +x "$WORKDIR/bin/nix" "$WORKDIR/bin/kubectl" "$WORKDIR/bin/rclone"
 export PATH="$WORKDIR/bin:$PATH"
 export PUSH_S3_ENDPOINT=""
 
+PATHS_JSON='["index.html"]'
 rm -f "$WORKDIR/logs/kubectl-run"
-populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$ROOT" "$ROOT/apps/example-static/deploy.nix"
+: >"$WORKDIR/logs/nix"
+populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$PATHS_JSON"
+if [ -s "$WORKDIR/logs/nix" ]; then
+  fail "populate_static_s3 should not nix eval staticPaths"
+fi
 if [ -f "$WORKDIR/logs/kubectl-run" ]; then
   fail "direct upload should not start an in-cluster rclone pod"
 fi
@@ -111,7 +114,7 @@ echo "ok: direct upload uses rclone and skips the loader pod"
 
 rm -f "$WORKDIR/logs/kubectl-run"
 : >"$WORKDIR/logs/rclone"
-RCLONE_FAIL=1 populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$ROOT" "$ROOT/apps/example-static/deploy.nix" \
+RCLONE_FAIL=1 populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$PATHS_JSON" \
   || fail "pod fallback should succeed after rclone fails"
 if [ ! -f "$WORKDIR/logs/kubectl-run" ]; then
   fail "failed direct upload should fall back to kubectl run (in-cluster rclone)"
@@ -124,7 +127,7 @@ mkdir -p "$WORKDIR/bin-no-rclone"
 ln -sf "$WORKDIR/bin/nix" "$WORKDIR/bin-no-rclone/nix"
 ln -sf "$WORKDIR/bin/kubectl" "$WORKDIR/bin-no-rclone/kubectl"
 PATH="$WORKDIR/bin-no-rclone:${PATH#"$WORKDIR/bin:"}" \
-  populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$ROOT" "$ROOT/apps/example-static/deploy.nix" \
+  populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$PATHS_JSON" \
   || fail "missing rclone should fall back to the in-cluster pod"
 if [ ! -f "$WORKDIR/logs/kubectl-run" ]; then
   fail "missing rclone should fall back to kubectl run"
