@@ -51,7 +51,7 @@ in {
           instance = "garage";
           bucket = defaultDomain;
           secretName = "${app.name}-s3";
-          deletionProtected = true;
+          deletionProtected = !app.preview;
           website = true;
         };
       };

@@ -59,6 +59,7 @@ STATIC="$(eval_objects "$ROOT/apps/example-static/deploy.nix")"
 assert_contains "static S3Bucket" "$STATIC" '"kind":"S3Bucket"'
 assert_contains "static bucket uses garage" "$STATIC" '"instance":"garage"'
 assert_contains "static bucket enables website" "$STATIC" '"website":true'
+assert_contains "static production bucket is deletion-protected" "$STATIC" '"deletionProtected":true'
 assert_contains "static ingress lives in garage" "$STATIC" '"namespace":"garage"'
 assert_contains "static ingress uses garage service" "$STATIC" '"name":"garage"'
 assert_contains "static ingress" "$STATIC" '"kind":"Ingress"'
@@ -84,5 +85,39 @@ if [ ! -f "$DEPLOY_OUT" ]; then
   exit 1
 fi
 assert_contains "deploy output is kubenix JSON" "$(cat "$DEPLOY_OUT")" '"kind":"S3Bucket"'
+
+eval_preview_objects() {
+  local deploy_nix="$1" preview_name="$2" root_domain="$3"
+  nix eval --impure --json --expr "
+    let
+      push = builtins.getFlake \"${ROOT}\";
+      eval = push.lib.x86_64-linux.mkAppEval {
+        deployNix = /. + \"${deploy_nix#/}\";
+        extraModules = [
+          ({ lib, ... }: {
+            app.name = lib.mkForce \"${preview_name}\";
+            app.domain = lib.mkForce null;
+            app.extraDomains = lib.mkForce [];
+            app.rootDomain = \"${root_domain}\";
+            app.preview = true;
+            app.sso.enable = lib.mkForce false;
+          })
+        ];
+      };
+    in map (o: {
+      kind = o.kind;
+      name = o.metadata.name or \"\";
+      namespace = o.metadata.namespace or \"\";
+      spec = o.spec or {};
+    }) eval.config.kubernetes.objects
+  "
+}
+
+PREVIEW="$(eval_preview_objects "$ROOT/test/fixtures/static-extra-domains.nix" "site-rev-feature" "review.example.com")"
+assert_contains "preview bucket is not deletion-protected" "$PREVIEW" '"deletionProtected":false'
+assert_contains "preview uses suffixed name" "$PREVIEW" '"name":"site-rev-feature"'
+assert_contains "preview host uses rootDomain" "$PREVIEW" '"host":"site-rev-feature.review.example.com"'
+assert_not_contains "preview drops production domain" "$PREVIEW" "prod.example.com"
+assert_not_contains "preview drops extraDomains" "$PREVIEW" "alias.example.com"
 
 echo "All manifest eval tests passed."

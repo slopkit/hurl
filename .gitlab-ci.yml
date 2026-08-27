@@ -9,10 +9,14 @@ variables:
   DOCKER_REGISTRY: $CI_REGISTRY_IMAGE
   PUSH_ROOT_DOMAIN: techtailors.net
 
-.push:integration-rules:
+.push:production-rules:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_BRANCH == "main"
+
+.push:review-rules:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "main"
 
 .push:vm-image-rules:
   rules:
@@ -66,7 +70,7 @@ deploy:example:
   stage: deploy
   extends:
     - .push:deploy
-    - .push:integration-rules
+    - .push:production-rules
   variables:
     DEPLOY_NIX: apps/example/deploy.nix
 
@@ -74,7 +78,7 @@ deploy:example-static:
   stage: deploy
   extends:
     - .push:deploy
-    - .push:integration-rules
+    - .push:production-rules
   variables:
     DEPLOY_NIX: apps/example-static/deploy.nix
 
@@ -82,9 +86,76 @@ deploy:example-web:
   stage: deploy
   extends:
     - .push:deploy
-    - .push:integration-rules
+    - .push:production-rules
   variables:
     DEPLOY_NIX: apps/example-web/deploy.nix
+
+review:example:
+  extends:
+    - .push:review
+    - .push:review-rules
+  variables:
+    DEPLOY_NIX: apps/example/deploy.nix
+  environment:
+    name: review/example/$CI_COMMIT_REF_SLUG
+    url: $PUSH_ENVIRONMENT_URL
+    on_stop: stop:example
+    auto_stop_in: 1 week
+
+stop:example:
+  extends:
+    - .push:stop-review
+    - .push:review-rules
+  variables:
+    DEPLOY_NIX: apps/example/deploy.nix
+  environment:
+    name: review/example/$CI_COMMIT_REF_SLUG
+    action: stop
+
+review:example-static:
+  extends:
+    - .push:review
+    - .push:review-rules
+  variables:
+    DEPLOY_NIX: apps/example-static/deploy.nix
+  environment:
+    name: review/example-static/$CI_COMMIT_REF_SLUG
+    url: $PUSH_ENVIRONMENT_URL
+    on_stop: stop:example-static
+    auto_stop_in: 1 week
+
+stop:example-static:
+  extends:
+    - .push:stop-review
+    - .push:review-rules
+  variables:
+    DEPLOY_NIX: apps/example-static/deploy.nix
+  environment:
+    name: review/example-static/$CI_COMMIT_REF_SLUG
+    action: stop
+
+review:example-web:
+  extends:
+    - .push:review
+    - .push:review-rules
+  variables:
+    DEPLOY_NIX: apps/example-web/deploy.nix
+  environment:
+    name: review/example-web/$CI_COMMIT_REF_SLUG
+    url: $PUSH_ENVIRONMENT_URL
+    on_stop: stop:example-web
+    auto_stop_in: 1 week
+
+stop:example-web:
+  extends:
+    - .push:stop-review
+    - .push:review-rules
+  variables:
+    DEPLOY_NIX: apps/example-web/deploy.nix
+  environment:
+    name: review/example-web/$CI_COMMIT_REF_SLUG
+    action: stop
+
 create-release:
   stage: release
   image: registry.gitlab.com/gitlab-org/cli:latest

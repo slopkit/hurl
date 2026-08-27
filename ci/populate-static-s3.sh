@@ -147,6 +147,34 @@ static_s3_try_direct() {
   static_s3_rclone copy "$stage" "dst:${bucket}" --s3-endpoint "$endpoint"
 }
 
+static_s3_purge_bucket() {
+  local namespace="${1:?namespace required}"
+  local secret="${2:?secret required}"
+  local json endpoint bucket region access secret_key
+
+  json="$(kubectl get secret "$secret" -n "$namespace" -o json)" || {
+    echo "WARNING: no S3 secret ${secret}; skipping object purge" >&2
+    return 0
+  }
+  access="$(static_s3_secret_field "$json" AWS_ACCESS_KEY_ID)" || return 1
+  secret_key="$(static_s3_secret_field "$json" AWS_SECRET_ACCESS_KEY)" || return 1
+  endpoint="$(static_s3_secret_field "$json" AWS_ENDPOINT_URL)" || return 1
+  bucket="$(static_s3_secret_field "$json" BUCKET)" || return 1
+  region="$(static_s3_secret_field "$json" AWS_DEFAULT_REGION || true)"
+  region="${region:-garage}"
+  endpoint="$(static_s3_runner_endpoint "$endpoint")"
+
+  echo "  purging s3://${bucket} at $endpoint"
+  export RCLONE_CONFIG_DST_TYPE=s3
+  export RCLONE_CONFIG_DST_PROVIDER=Other
+  export RCLONE_CONFIG_DST_ACCESS_KEY_ID="$access"
+  export RCLONE_CONFIG_DST_SECRET_ACCESS_KEY="$secret_key"
+  export RCLONE_CONFIG_DST_ENDPOINT="$endpoint"
+  export RCLONE_CONFIG_DST_REGION="$region"
+  export RCLONE_CONFIG_DST_FORCE_PATH_STYLE=true
+  static_s3_rclone purge "dst:${bucket}" --s3-endpoint "$endpoint"
+}
+
 static_s3_upload_via_pod() {
   local namespace="$1" app_name="$2" app_dir="$3" paths_json="$4"
   local secret="${app_name}-s3"

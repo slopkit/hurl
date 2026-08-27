@@ -119,6 +119,12 @@ in {
       description = "Project type: dockerfile builds images, static uploads to S3, static-nginx serves from a PVC";
     };
 
+    preview = mkOption {
+      type = types.bool;
+      default = false;
+      description = "Ephemeral GitLab review app. Preview S3 buckets are not deletion-protected";
+    };
+
     domain = mkOption {
       type = types.nullOr types.str;
       default = null;

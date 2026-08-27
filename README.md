@@ -19,7 +19,15 @@ include:
 
 deploy:
   extends: .push:deploy
+
+deploy_review:
+  extends: .push:review
+
+stop_review:
+  extends: .push:stop-review
 ```
+
+Production deploys run on the default branch. Merge requests get a preview at `<app>-rev-<slug>.<rootDomain>`. Stopping the GitLab environment purges preview S3 objects, then deletes the preview resources. Production buckets stay deletion-protected.
 
 Deploy target (pick one in the consuming project):
 

@@ -72,6 +72,8 @@
           rootDomain ? null,
           imagePullSecret ? null,
           contentRevision ? null,
+          preview ? false,
+          previewName ? "",
         }:
           mkAppPackage {
             inherit deployNix;
@@ -86,16 +88,38 @@
               (_: { app.pullSecret = imagePullSecret; })
             ] ++ lib.optionals (contentRevision != null) [
               (_: { app.contentRevision = contentRevision; })
+            ] ++ lib.optionals preview [
+              ({ lib, ... }: {
+                app.name = lib.mkForce previewName;
+                app.domain = lib.mkForce null;
+                app.extraDomains = lib.mkForce [ ];
+                app.preview = true;
+                app.sso.enable = lib.mkForce false;
+              })
             ];
           };
 
-        mkDeployNixWithRootDomain = { deployNix, rootDomain, contentRevision ? "dev" }:
+        mkDeployNixWithRootDomain = {
+          deployNix,
+          rootDomain,
+          contentRevision ? "dev",
+          preview ? false,
+          previewName ? "",
+        }:
           mkAppPackage {
             inherit deployNix;
             extraModules = [
               (_: {
                 app.rootDomain = rootDomain;
                 app.contentRevision = contentRevision;
+              })
+            ] ++ lib.optionals preview [
+              ({ lib, ... }: {
+                app.name = lib.mkForce previewName;
+                app.domain = lib.mkForce null;
+                app.extraDomains = lib.mkForce [ ];
+                app.preview = true;
+                app.sso.enable = lib.mkForce false;
               })
             ];
           };

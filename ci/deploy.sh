@@ -347,6 +347,18 @@ maybe_login_container_registry() {
 }
 
 validate_deploy_env
+# shellcheck source=preview.sh
+. "${PUSH_FLAKE}/ci/preview.sh"
+if push_is_preview; then
+  export PUSH_PREVIEW=1
+  APP_NAME="$(push_preview_app_name "$APP_NAME" "${CI_COMMIT_REF_SLUG:-${CI_ENVIRONMENT_SLUG:-preview}}")"
+  if [ -n "${PUSH_PREVIEW_ROOT_DOMAIN:-}" ]; then
+    DEPLOY_ROOT_DOMAIN="$PUSH_PREVIEW_ROOT_DOMAIN"
+  fi
+  echo "  preview app: $APP_NAME"
+  echo "  preview url: $(push_preview_environment_url "$APP_NAME" "$DEPLOY_ROOT_DOMAIN")"
+  export APP_NAME
+fi
 echo "=== Deploying $APP_NAME ($APP_TYPE) ==="
 maybe_login_container_registry
 
@@ -382,6 +394,10 @@ build_and_push_image() {
 
 IMAGE=""
 IMAGES_NIX=""
+PREVIEW_NIX=""
+if push_is_preview; then
+  PREVIEW_NIX="preview = true; previewName = \"${APP_NAME}\";"
+fi
 if [ "$APP_TYPE" = "dockerfile" ]; then
   REGISTRY="${DOCKER_REGISTRY:-${CI_REGISTRY_IMAGE:-ghcr.io/push}}"
   COMMIT="${GIT_COMMIT:-${CI_COMMIT_SHA:-$(git rev-parse HEAD 2>/dev/null || echo latest)}}"
@@ -446,6 +462,7 @@ if [ -n "$IMAGE" ] || [ -n "$IMAGES_NIX" ]; then
       images = { ${IMAGES_NIX} };
       rootDomain = \"${DEPLOY_ROOT_DOMAIN}\";
       ${PULL_SECRET_NIX}
+      ${PREVIEW_NIX}
     }
   " -o "$BUILD_DIR/result"
 else
@@ -456,6 +473,7 @@ else
       deployNix = /. + \"${DEPLOY_NIX_ABS#/}\";
       rootDomain = \"${DEPLOY_ROOT_DOMAIN}\";
       contentRevision = \"${CONTENT_REVISION}\";
+      ${PREVIEW_NIX}
     }
   " -o "$BUILD_DIR/result"
 fi
@@ -466,6 +484,7 @@ if [ -n "${KUBECONFIG:-}" ]; then
   ensure_registry_pull_secret
   apply_manifests
   finish_static_deploy
+  write_preview_dotenv
   echo ""
   echo "=== Deployment complete: $APP_NAME ==="
 elif [ -n "$VM_HOST" ]; then
@@ -491,6 +510,7 @@ elif [ -n "$VM_HOST" ]; then
     finish_static_deploy
   fi
 
+  write_preview_dotenv
   refresh_vm_welcome
   print_vm_welcome
 

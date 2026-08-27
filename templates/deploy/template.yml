@@ -83,4 +83,43 @@ spec:
       fi
   rules:
     - if: $CI_PIPELINE_SOURCE == "web"
-    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+.push:review:
+  extends: .push:deploy
+  variables:
+    PUSH_PREVIEW: "1"
+  environment:
+    name: review/$CI_COMMIT_REF_SLUG
+    url: $PUSH_ENVIRONMENT_URL
+    on_stop: stop_review
+    auto_stop_in: 1 week
+  artifacts:
+    reports:
+      dotenv: push-environment.env
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+.push:stop-review:
+  extends: .push:setup
+  tags: [nix, k8s]
+  stage: $[[ inputs.stage ]]
+  variables:
+    PUSH_PREVIEW: "1"
+    DEPLOY_NIX: $[[ inputs.deploy_nix ]]
+    PUSH_PROJECT_PATH: $[[ inputs.push_project_path ]]
+    PUSH_REF: $[[ component.reference ]]
+    PUSH_CLONE_DIR: $[[ inputs.push_clone_dir ]]
+  script:
+    - |
+      if [ -f ./ci/run-stop-preview.sh ]; then
+        bash ./ci/run-stop-preview.sh
+      else
+        bash "${PUSH_CLONE_DIR:-.push}/ci/run-stop-preview.sh"
+      fi
+  environment:
+    name: review/$CI_COMMIT_REF_SLUG
+    action: stop
+  when: manual
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"

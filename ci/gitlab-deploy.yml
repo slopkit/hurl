@@ -32,6 +32,8 @@
 #   PUSH_CLONE_URL           Full git URL override when not using CI_JOB_TOKEN
 #   PUSH_FLAKE_INPUT         Flake input name for SlopKit Push (default: deployer)
 #   PUSH_S3_ENDPOINT         S3 API URL for runner uploads (default: secret endpoint, ClusterIP if in-cluster DNS)
+#   PUSH_PREVIEW             Set to 1 by .push:review (unique app name, unprotected S3, dotenv URL)
+#   PUSH_PREVIEW_ROOT_DOMAIN Optional Ingress root for previews (default: PUSH_ROOT_DOMAIN)
 #   REGISTRY_PULL_USER       Group deploy token for registry pull/push + imagePullSecrets
 #   REGISTRY_PULL_PASSWORD   Group deploy token password
 #   REGISTRY_PUSH_USER       Optional override for image push login
@@ -99,4 +101,39 @@ variables:
       fi
   rules:
     - if: $CI_PIPELINE_SOURCE == "web"
-    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+.push:review:
+  extends: .push:deploy
+  variables:
+    PUSH_PREVIEW: "1"
+  environment:
+    name: review/$CI_COMMIT_REF_SLUG
+    url: $PUSH_ENVIRONMENT_URL
+    on_stop: stop_review
+    auto_stop_in: 1 week
+  artifacts:
+    reports:
+      dotenv: push-environment.env
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+.push:stop-review:
+  extends: .push:setup
+  tags: [nix, k8s]
+  stage: deploy
+  variables:
+    PUSH_PREVIEW: "1"
+  script:
+    - |
+      if [ -f ./ci/run-stop-preview.sh ]; then
+        bash ./ci/run-stop-preview.sh
+      else
+        bash "${PUSH_CLONE_DIR:-.push}/ci/run-stop-preview.sh"
+      fi
+  environment:
+    name: review/$CI_COMMIT_REF_SLUG
+    action: stop
+  when: manual
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
