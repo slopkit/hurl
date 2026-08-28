@@ -12,7 +12,7 @@ Deploy an app to k3s using the omega shell runner (`tags: [nix, k8s]`). The cons
 
 ```yaml
 include:
-  - component: $CI_SERVER_FQDN/slopkit/push/deploy@latest
+  - component: $CI_SERVER_FQDN/slopkit/push/deploy@main
     inputs:
       deploy_nix: deploy.nix
       push_root_domain: example.com
