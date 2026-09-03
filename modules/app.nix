@@ -105,6 +105,12 @@ let
         default = null;
         description = "HTTP path for liveness/readiness. Null disables probes";
       };
+
+      privileged = mkOption {
+        type = types.bool;
+        default = false;
+        description = "Run the container privileged (bwrap / KVM).";
+      };
     };
   });
 in {

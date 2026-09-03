@@ -34,6 +34,7 @@ in {
             image = if app.build.image != "" then app.build.image else "${app.registry}/${app.name}:latest";
             dockerfile = app.build.dockerfile;
             healthPath = null;
+            privileged = false;
           };
         };
 
@@ -74,6 +75,7 @@ in {
         storagePath,
         storageClaim,
         healthPath,
+        privileged,
       }: {
         metadata.namespace = app.name;
         spec = {
@@ -88,6 +90,9 @@ in {
                 imagePullPolicy = "IfNotPresent";
                 ports = [{ containerPort = port; protocol = "TCP"; }];
                 inherit envFrom;
+                securityContext = lib.optionalAttrs privileged {
+                  privileged = true;
+                };
                 volumeMounts = optional storageEnable {
                   name = "data";
                   mountPath = storagePath;
@@ -124,6 +129,7 @@ in {
           storagePath = component.storage.path;
           storageClaim = "${name}-data";
           healthPath = component.healthPath;
+          privileged = component.privileged;
         }
       ) effectiveComponents;
 
