@@ -1,7 +1,15 @@
 include:
   - local: ci/gitlab-deploy.yml
 
+  - project: "slopkit/agency"
+    ref: "main"
+    file: "/templates/gitlab-ci/agentic.yml"
+    inputs:
+      node_image: "node:26"
+      agency_ref: "main"
+      agency_project: "slopkit/agency"
 stages:
+  - sync
   - deploy
   - release
 
