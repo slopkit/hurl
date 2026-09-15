@@ -32,7 +32,12 @@ in {
               port = component.port;
               targetPort = component.port;
               protocol = "TCP";
-            }];
+            }] ++ map (p: {
+              name = "p${toString p}";
+              port = p;
+              targetPort = p;
+              protocol = "TCP";
+            }) (lib.filter (p: p != component.port) (component.extraPorts or []));
           };
         }) effectiveComponents
       );

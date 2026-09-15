@@ -67,6 +67,12 @@ assert_not_contains "static has no ExternalName" "$STATIC" '"type":"ExternalName
 assert_not_contains "static has no nginx Deployment" "$STATIC" '"kind":"Deployment"'
 assert_not_contains "static has no Namespace" "$STATIC" '"kind":"Namespace"'
 
+EXTRA_PORTS="$(eval_objects "$ROOT/test/fixtures/extra-ports-deploy.nix")"
+assert_contains "extra port on service" "$EXTRA_PORTS" '"name":"p9494"'
+assert_contains "extra container port" "$EXTRA_PORTS" '"containerPort":9494'
+assert_contains "recreate strategy" "$EXTRA_PORTS" '"type":"Recreate"'
+assert_not_contains "extra port is not an ingress path" "$EXTRA_PORTS" '"path":"/quack"'
+
 STATIC_NGINX="$(eval_objects "$ROOT/test/fixtures/static-nginx-deploy.nix")"
 assert_contains "static-nginx deployment" "$STATIC_NGINX" '"kind":"Deployment"'
 assert_contains "static-nginx nginx image" "$STATIC_NGINX" "nginx:1.27.4-alpine"

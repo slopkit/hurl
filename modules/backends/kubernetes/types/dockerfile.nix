@@ -20,6 +20,8 @@ in {
         else {
           ${app.name} = {
             port = 80;
+            extraPorts = [ ];
+            deploy.strategy = "rolling";
             domain = app.domain;
             extraDomains = app.extraDomains;
             prefix = [ "/" ];
@@ -67,6 +69,8 @@ in {
         name,
         image,
         port,
+        extraPorts,
+        strategy,
         envFrom,
         cpu,
         memory,
@@ -80,6 +84,10 @@ in {
         metadata.namespace = app.name;
         spec = {
           inherit replicas;
+          strategy = if strategy == "recreate" then { type = "Recreate"; } else {
+            type = "RollingUpdate";
+            rollingUpdate = { maxSurge = "25%"; maxUnavailable = "25%"; };
+          };
           selector.matchLabels.app = name;
           template = {
             metadata.labels.app = name;
@@ -88,7 +96,9 @@ in {
               containers.${name} = {
                 inherit image;
                 imagePullPolicy = "IfNotPresent";
-                ports = [{ containerPort = port; protocol = "TCP"; }];
+                ports = [{ containerPort = port; protocol = "TCP"; }]
+                  ++ map (p: { containerPort = p; protocol = "TCP"; })
+                    (lib.filter (p: p != port) extraPorts);
                 inherit envFrom;
                 securityContext = lib.optionalAttrs privileged {
                   privileged = true;
@@ -118,6 +128,8 @@ in {
           inherit name;
           image = componentImage name component;
           port = component.port;
+          extraPorts = component.extraPorts or [ ];
+          strategy = component.deploy.strategy or "rolling";
           envFrom = envFromFor {
             componentName = name;
             componentEnv = component.env;

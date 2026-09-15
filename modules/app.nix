@@ -37,6 +37,18 @@ let
     };
   };
 
+  deployOptions = {
+    strategy = mkOption {
+      type = types.enum [ "rolling" "recreate" ];
+      default = "rolling";
+      description = ''
+        How a new revision replaces the old one (Fly `[deploy] strategy`).
+        `rolling` is Kubernetes RollingUpdate.
+        `recreate` stops the old pod before starting the new one (single-writer volumes).
+      '';
+    };
+  };
+
   componentType = types.submodule ({ name, ... }: {
     options = {
       dockerfile = mkOption {
@@ -56,6 +68,17 @@ let
         default = 80;
         description = "HTTP port the component listens on";
       };
+
+      extraPorts = mkOption {
+        type = types.listOf types.port;
+        default = [ ];
+        description = ''
+          Extra container and ClusterIP ports. Not added to Ingress.
+          Use for cluster-internal listeners (for example Quack on 9494).
+        '';
+      };
+
+      deploy = deployOptions;
 
       prefix = mkOption {
         type = types.listOf types.str;
@@ -267,7 +290,7 @@ in {
       description = ''
         Optional named components. Empty keeps a single-process app.
 
-        Each component may set its own domain, prefix, port, and localOnly flag.
+        Each component may set its own domain, prefix, port, extraPorts, deploy.strategy, and localOnly flag.
         Components without domain share app.domain and are routed by prefix.
       '';
     };
