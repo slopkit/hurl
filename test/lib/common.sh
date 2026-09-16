@@ -283,10 +283,6 @@ verify_deployment() {
   pattern="$(verify_pattern)"
 
   if [ "$APP_NAME" = "example-web" ]; then
-    log "Waiting for example-web frontend and backend"
-    remote_kubectl kubectl rollout status deployment/frontend -n example-web --timeout=180s
-    remote_kubectl kubectl rollout status deployment/backend -n example-web --timeout=180s
-
     log "Checking frontend and backend HTTP"
     local frontend backend
     frontend="$(remote_kubectl kubectl exec -n example-web deployment/frontend -- wget -qO- http://127.0.0.1:80)"
@@ -298,10 +294,6 @@ verify_deployment() {
   fi
 
   if [ "$APP_NAME" = "example-static" ]; then
-    log "Waiting for S3Bucket $APP_NAME"
-    remote_kubectl kubectl wait --for=jsonpath='{.status.ready}'=true \
-      "s3bucket.s3.techtailors.net/${APP_NAME}" -n "$APP_NAME" --timeout=180s
-
     log "Checking HTTP response via ingress"
     local url="http://${APP_NAME}.127.0.0.1.nip.io:${VM_HTTP_PORT:-18080}/"
     local response=""
@@ -316,9 +308,6 @@ verify_deployment() {
     done
     die "Unexpected response from $url (expected '$pattern'): '$response'"
   fi
-
-  log "Waiting for $APP_NAME deployment"
-  remote_kubectl kubectl rollout status "deployment/$APP_NAME" -n "$APP_NAME" --timeout=180s
 
   log "Checking HTTP response"
   local response

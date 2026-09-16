@@ -38,6 +38,7 @@
 #   REGISTRY_PULL_PASSWORD   Group deploy token password
 #   REGISTRY_PUSH_USER       Optional override for image push login
 #   REGISTRY_PUSH_PASSWORD   Optional override for image push login
+#   PUSH_ROLLOUT_TIMEOUT     kubectl wait timeout (default: 180s)
 #
 # The importing project must provide flake.nix (inputs push) and deploy.nix.
 
@@ -102,6 +103,28 @@ variables:
   rules:
     - if: $CI_PIPELINE_SOURCE == "web"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+.push:wait:
+  extends: .push:setup
+  tags: [nix, k8s]
+  stage: deploy
+  script:
+    - |
+      if [ -f ./ci/run-wait.sh ]; then
+        bash ./ci/run-wait.sh
+      else
+        bash "${PUSH_CLONE_DIR:-.push}/ci/run-wait.sh"
+      fi
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+.push:review-wait:
+  extends: .push:wait
+  variables:
+    PUSH_PREVIEW: "1"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
 .push:review:
   extends: .push:deploy

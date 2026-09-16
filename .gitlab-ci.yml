@@ -82,6 +82,15 @@ deploy:example:
   variables:
     DEPLOY_NIX: apps/example/deploy.nix
 
+wait:example:
+  stage: deploy
+  extends:
+    - .push:wait
+    - .push:production-rules
+  needs: [deploy:example]
+  variables:
+    DEPLOY_NIX: apps/example/deploy.nix
+
 deploy:example-static:
   stage: deploy
   extends:
@@ -90,11 +99,29 @@ deploy:example-static:
   variables:
     DEPLOY_NIX: apps/example-static/deploy.nix
 
+wait:example-static:
+  stage: deploy
+  extends:
+    - .push:wait
+    - .push:production-rules
+  needs: [deploy:example-static]
+  variables:
+    DEPLOY_NIX: apps/example-static/deploy.nix
+
 deploy:example-web:
   stage: deploy
   extends:
     - .push:deploy
     - .push:production-rules
+  variables:
+    DEPLOY_NIX: apps/example-web/deploy.nix
+
+wait:example-web:
+  stage: deploy
+  extends:
+    - .push:wait
+    - .push:production-rules
+  needs: [deploy:example-web]
   variables:
     DEPLOY_NIX: apps/example-web/deploy.nix
 
@@ -109,6 +136,14 @@ review:example:
     url: $PUSH_ENVIRONMENT_URL
     on_stop: stop:example
     auto_stop_in: 1 week
+
+wait:review:example:
+  extends:
+    - .push:review-wait
+    - .push:review-rules
+  needs: [review:example]
+  variables:
+    DEPLOY_NIX: apps/example/deploy.nix
 
 stop:example:
   extends:
@@ -132,6 +167,14 @@ review:example-static:
     on_stop: stop:example-static
     auto_stop_in: 1 week
 
+wait:review:example-static:
+  extends:
+    - .push:review-wait
+    - .push:review-rules
+  needs: [review:example-static]
+  variables:
+    DEPLOY_NIX: apps/example-static/deploy.nix
+
 stop:example-static:
   extends:
     - .push:stop-review
@@ -153,6 +196,14 @@ review:example-web:
     url: $PUSH_ENVIRONMENT_URL
     on_stop: stop:example-web
     auto_stop_in: 1 week
+
+wait:review:example-web:
+  extends:
+    - .push:review-wait
+    - .push:review-rules
+  needs: [review:example-web]
+  variables:
+    DEPLOY_NIX: apps/example-web/deploy.nix
 
 stop:example-web:
   extends:

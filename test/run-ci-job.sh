@@ -14,6 +14,15 @@ resolve_ci_deploy_job() {
   esac
 }
 
+resolve_ci_wait_job() {
+  case "${DEPLOY_NIX}" in
+    apps/example/deploy.nix) printf '%s' "wait:example" ;;
+    apps/example-static/deploy.nix) printf '%s' "wait:example-static" ;;
+    apps/example-web/deploy.nix) printf '%s' "wait:example-web" ;;
+    *) die "No gitlab-ci-local wait job for DEPLOY_NIX=${DEPLOY_NIX}" ;;
+  esac
+}
+
 run_deploy_job() {
   require_cmd gitlab-ci-local
   require_cmd nix
@@ -30,19 +39,28 @@ run_deploy_job() {
     git remote set-head origin -a >/dev/null 2>&1 || git remote set-head origin main >/dev/null 2>&1 || true
   fi
 
-  log "Running ${job} via gitlab-ci-local (shell executor)"
-  gitlab-ci-local "$job" \
-    --cwd . \
-    --shell-executor-no-image \
-    --variable "DEPLOY_HOST=${DEPLOY_HOST}" \
-    --variable "DEPLOY_SSH_PORT=${DEPLOY_SSH_PORT}" \
-    --variable "SSH_KEY=${SSH_KEY}" \
-    --variable "PUSH_ROOT_DOMAIN=${PUSH_ROOT_DOMAIN:-127.0.0.1.nip.io}" \
-    --variable "CONTAINER_RUNTIME=podman" \
-    --variable "CONTAINER_PLATFORM=${CONTAINER_PLATFORM:-linux/amd64}" \
-    --variable "CI_PIPELINE_SOURCE=web" \
-    --ignore-predefined-vars CI_PIPELINE_SOURCE \
-    --cleanup
+  local wait_job
+  wait_job="$(resolve_ci_wait_job)"
+
+  run_gitlab_ci_local() {
+    local name="$1"
+    log "Running ${name} via gitlab-ci-local (shell executor)"
+    gitlab-ci-local "$name" \
+      --cwd . \
+      --shell-executor-no-image \
+      --variable "DEPLOY_HOST=${DEPLOY_HOST}" \
+      --variable "DEPLOY_SSH_PORT=${DEPLOY_SSH_PORT}" \
+      --variable "SSH_KEY=${SSH_KEY}" \
+      --variable "PUSH_ROOT_DOMAIN=${PUSH_ROOT_DOMAIN:-127.0.0.1.nip.io}" \
+      --variable "CONTAINER_RUNTIME=podman" \
+      --variable "CONTAINER_PLATFORM=${CONTAINER_PLATFORM:-linux/amd64}" \
+      --variable "CI_PIPELINE_SOURCE=web" \
+      --ignore-predefined-vars CI_PIPELINE_SOURCE \
+      --cleanup
+  }
+
+  run_gitlab_ci_local "$job"
+  run_gitlab_ci_local "$wait_job"
 }
 
 DEPLOY_NIX="${DEPLOY_NIX:?DEPLOY_NIX must be set}"
