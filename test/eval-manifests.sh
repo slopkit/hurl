@@ -73,6 +73,10 @@ assert_contains "extra container port" "$EXTRA_PORTS" '"containerPort":9494'
 assert_contains "recreate strategy" "$EXTRA_PORTS" '"type":"Recreate"'
 assert_not_contains "extra port is not an ingress path" "$EXTRA_PORTS" '"path":"/quack"'
 
+REMOTE="$(eval_objects "$ROOT/test/fixtures/remote-image-deploy.nix")"
+assert_contains "remote image" "$REMOTE" "registry.example.com/app/panel:latest"
+assert_contains "remote image pulls Always" "$REMOTE" '"imagePullPolicy":"Always"'
+
 STATIC_NGINX="$(eval_objects "$ROOT/test/fixtures/static-nginx-deploy.nix")"
 assert_contains "static-nginx deployment" "$STATIC_NGINX" '"kind":"Deployment"'
 assert_contains "static-nginx nginx image" "$STATIC_NGINX" "nginx:1.27.4-alpine"

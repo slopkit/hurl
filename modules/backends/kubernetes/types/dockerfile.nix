@@ -34,6 +34,7 @@ in {
             };
             replicas = null;
             image = if app.build.image != "" then app.build.image else "${app.registry}/${app.name}:latest";
+            imagePullPolicy = "IfNotPresent";
             dockerfile = app.build.dockerfile;
             healthPath = null;
             privileged = false;
@@ -80,6 +81,7 @@ in {
         storageClaim,
         healthPath,
         privileged,
+        imagePullPolicy,
       }: {
         metadata.namespace = app.name;
         spec = {
@@ -94,8 +96,7 @@ in {
             spec = {
               imagePullSecrets = pullSecrets;
               containers.${name} = {
-                inherit image;
-                imagePullPolicy = "IfNotPresent";
+                inherit image imagePullPolicy;
                 ports = [{ containerPort = port; protocol = "TCP"; }]
                   ++ map (p: { containerPort = p; protocol = "TCP"; })
                     (lib.filter (p: p != port) extraPorts);
@@ -142,6 +143,7 @@ in {
           storageClaim = "${name}-data";
           healthPath = component.healthPath;
           privileged = component.privileged;
+          imagePullPolicy = component.imagePullPolicy or "IfNotPresent";
         }
       ) effectiveComponents;
 

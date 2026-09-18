@@ -63,6 +63,12 @@ let
         description = "Full image reference. Auto-generated from dockerfile if empty";
       };
 
+      imagePullPolicy = mkOption {
+        type = types.enum [ "IfNotPresent" "Always" "Never" ];
+        default = "IfNotPresent";
+        description = "Kubernetes imagePullPolicy. Use Always with a :latest remote image";
+      };
+
       port = mkOption {
         type = types.port;
         default = 80;
