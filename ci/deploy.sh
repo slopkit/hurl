@@ -26,6 +26,9 @@ DEPLOY_NIX="${1:?"Usage: $0 <deploy-nix-path> [vm-host]"}"
 VM_HOST="${2:-}"
 APP_DIR="$(dirname "$DEPLOY_NIX")"
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+_DEPLOY_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/push-clone.sh
+. "$_DEPLOY_SCRIPT_DIR/lib/push-clone.sh"
 
 DEFAULT_SSH_KEY="$REPO_ROOT/test/state/ssh/id_ed25519"
 if [ -z "${SSH_KEY:-}" ] && [ -f "$DEFAULT_SSH_KEY" ]; then
@@ -189,11 +192,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [ ! -f flake.nix ]; then
-  echo "ERROR: No flake.nix found in $REPO_ROOT"
-  exit 1
-fi
-
 DEPLOY_ROOT_DOMAIN="$(resolve_root_domain)"
 echo "  root domain: $DEPLOY_ROOT_DOMAIN"
 
@@ -261,25 +259,9 @@ ensure_registry_pull_secret() {
     || true
 }
 
-# App flakes depend on SlopKit Push as a flake input. In CI we clone the matching
-# component version to .push and load that flake directly for manifest generation.
-resolve_push_flake_path() {
-  local clone_dir="${PUSH_CLONE_DIR:-.push}"
-  if [ -f "${clone_dir}/flake.nix" ]; then
-    realpath "$clone_dir"
-    return 0
-  fi
-  if [ -f "${REPO_ROOT}/flake.nix" ] && [ -f "${REPO_ROOT}/modules/app.nix" ]; then
-    realpath "$REPO_ROOT"
-    return 0
-  fi
-  echo "ERROR: No SlopKit Push flake found (${clone_dir} checkout missing?)" >&2
-  return 1
-}
-
 validate_deploy_env() {
   DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
-  PUSH_FLAKE="$(resolve_push_flake_path)" || exit 1
+  PUSH_FLAKE="$(resolve_push_flake_path "$REPO_ROOT")" || exit 1
 
   local app_json empty=() env_json
   app_json="$(nix eval --impure --json --expr "

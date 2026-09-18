@@ -12,10 +12,9 @@ ci_dir="$(resolve_push_ci_dir "$ROOT")"
 . "$ci_dir/setup-deploy-ci.sh"
 
 WAIT_SCRIPT="${ci_dir}/wait-rollout.sh"
-[ -x "$WAIT_SCRIPT" ] || chmod +x "$WAIT_SCRIPT"
 
 if [ -n "${KUBECONFIG:-}" ]; then
-  exec "$WAIT_SCRIPT" "$DEPLOY_NIX"
+  exec bash "$WAIT_SCRIPT" "$DEPLOY_NIX"
 else
-  exec "$WAIT_SCRIPT" "$DEPLOY_NIX" "${DEPLOY_HOST:-}"
+  exec bash "$WAIT_SCRIPT" "$DEPLOY_NIX" "${DEPLOY_HOST:-}"
 fi

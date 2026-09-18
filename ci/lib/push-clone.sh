@@ -1,60 +1,142 @@
-# Shared SlopKit Push repo resolution for CI (sourced by setup-deploy-ci.sh and run-deploy.sh).
+# Shared SlopKit Push resolution for CI.
+# Prefetch the Push flake into the nix store (cached after the first job on a SHA).
 
-push_git_url() {
-  if [ -n "${PUSH_CLONE_URL:-}" ]; then
-    printf '%s\n' "$PUSH_CLONE_URL"
+push_is_usable_tree() {
+  local dir="${1:-}"
+  [ -n "$dir" ] && [ -f "${dir}/ci/gitlab-ci-before.sh" ] && [ -f "${dir}/flake.nix" ]
+}
+
+push_existing_tree() {
+  local root="${1:-.}"
+  local clone_dir="${PUSH_CLONE_DIR:-${root}/.push}"
+
+  if [ -n "${PUSH_FLAKE:-}" ] && push_is_usable_tree "$PUSH_FLAKE"; then
+    realpath "$PUSH_FLAKE"
     return 0
   fi
-  if [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
-    local project_path="${PUSH_PROJECT_PATH:-slopkit/push}"
-    printf 'https://gitlab-ci-token:%s@%s/%s.git' \
-      "$CI_JOB_TOKEN" "$CI_SERVER_HOST" "$project_path"
+  if push_is_usable_tree "$clone_dir"; then
+    realpath "$clone_dir"
+    return 0
+  fi
+  if [ -f "${root}/ci/setup-deploy-ci.sh" ] && [ -f "${root}/flake.nix" ] && [ -f "${root}/modules/app.nix" ]; then
+    realpath "$root"
+    return 0
+  fi
+  if [ -n "${PUSH_CLONE_URL:-}" ] && [ -d "${PUSH_CLONE_URL}" ] && push_is_usable_tree "$PUSH_CLONE_URL"; then
+    realpath "$PUSH_CLONE_URL"
     return 0
   fi
   return 1
 }
 
-clone_push_repo() {
-  local clone_dir="${1:-${PUSH_CLONE_DIR:-.push}}"
-  local url ref
-  url="$(push_git_url)" || {
-    echo "ERROR: Cannot clone SlopKit Push (set PUSH_CLONE_URL or run in GitLab CI)" >&2
+push_ensure_nix_access() {
+  [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ] || return 0
+  mkdir -p "${HOME}/.config/nix"
+  local conf="${HOME}/.config/nix/nix.conf"
+  if [ -f "$conf" ] && grep -q '^access-tokens' "$conf"; then
+    return 0
+  fi
+  {
+    echo "experimental-features = nix-command flakes"
+    printf 'access-tokens = %s=%s\n' "$CI_SERVER_HOST" "$CI_JOB_TOKEN"
+  } >>"$conf"
+}
+
+# Flake installable for nix flake prefetch (git+https://...?rev=SHA).
+push_flake_installable() {
+  local sha="${PUSH_SHA:-}"
+  local ref="${PUSH_REF:-}"
+  local project="${PUSH_PROJECT_PATH:-slopkit/push}"
+  local base
+
+  if [ "$sha" = "null" ]; then
+    sha=""
+  fi
+  if [ "$ref" = "null" ]; then
+    ref=""
+  fi
+
+  if [ -n "${PUSH_CLONE_URL:-}" ]; then
+    case "$PUSH_CLONE_URL" in
+      git+*|path:*)
+        printf '%s\n' "$PUSH_CLONE_URL"
+        return 0
+        ;;
+      http://*|https://*)
+        base="git+${PUSH_CLONE_URL}"
+        ;;
+      *)
+        echo "ERROR: PUSH_CLONE_URL is not a git URL or Push tree: ${PUSH_CLONE_URL}" >&2
+        return 1
+        ;;
+    esac
+  elif [ -n "${CI_SERVER_HOST:-}" ]; then
+    base="git+https://${CI_SERVER_HOST}/${project}"
+  else
+    echo "ERROR: Cannot fetch SlopKit Push (set PUSH_FLAKE, PUSH_CLONE_URL, or run in GitLab CI)" >&2
     return 1
-  }
-  ref="${PUSH_REF:-latest}"
-  if [ -z "$ref" ]; then
-    ref=latest
   fi
-  rm -rf "$clone_dir"
-  git clone --depth 1 --branch "$ref" "$url" "$clone_dir"
+
+  case "$base" in
+    *'?rev='*|*'?ref='*)
+      printf '%s\n' "$base"
+      return 0
+      ;;
+  esac
+
+  if [ -n "$sha" ]; then
+    printf '%s?rev=%s\n' "$base" "$sha"
+  elif [ -n "$ref" ]; then
+    printf '%s?ref=%s\n' "$base" "$ref"
+  else
+    printf '%s?ref=main\n' "$base"
+  fi
 }
 
-# Print the directory containing setup-deploy-ci.sh (may clone into ${root}/.push).
+push_parse_store_path() {
+  if command -v jq >/dev/null 2>&1; then
+    jq -r .storePath
+  else
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["storePath"])'
+  fi
+}
+
+fetch_push_repo() {
+  local url store
+  url="$(push_flake_installable)" || return 1
+  push_ensure_nix_access
+  store="$(nix flake prefetch --json "$url" | push_parse_store_path)"
+  if [ -z "$store" ] || [ ! -f "${store}/flake.nix" ]; then
+    echo "ERROR: nix flake prefetch did not produce a Push flake (${url})" >&2
+    return 1
+  fi
+  printf '%s\n' "$store"
+}
+
+# Print the Push tree path. Callers that need PUSH_FLAKE in this shell must
+# assign: PUSH_FLAKE="$(resolve_push_tree "$root")"; export PUSH_FLAKE
+resolve_push_tree() {
+  local root="${1:-.}"
+  local tree
+  if tree="$(push_existing_tree "$root")"; then
+    printf '%s\n' "$tree"
+    return 0
+  fi
+  fetch_push_repo
+}
+
+resolve_push_flake_path() {
+  resolve_push_tree "${1:-.}"
+}
+
+# Print the directory containing setup-deploy-ci.sh.
 resolve_push_ci_dir() {
-  local root="${1:-.}"
-  local clone_dir="${PUSH_CLONE_DIR:-${root}/.push}"
-
-  if [ -f "${root}/ci/setup-deploy-ci.sh" ]; then
-    printf '%s\n' "${root}/ci"
-    return 0
-  fi
-  if [ -f "${clone_dir}/ci/setup-deploy-ci.sh" ]; then
-    printf '%s\n' "${clone_dir}/ci"
-    return 0
-  fi
-
-  clone_push_repo "$clone_dir"
-  printf '%s\n' "${clone_dir}/ci"
+  local tree
+  tree="$(resolve_push_tree "${1:-.}")" || return 1
+  printf '%s\n' "${tree}/ci"
 }
 
-# Ensure a SlopKit Push checkout exists when the importing project has no ./ci/ scripts.
+# Ensure a SlopKit Push tree exists when the importing project has no ./ci/ scripts.
 ensure_push_checkout() {
-  local root="${1:-.}"
-  local clone_dir="${PUSH_CLONE_DIR:-${root}/.push}"
-
-  if [ -f "${root}/ci/run-deploy.sh" ] || [ -f "${clone_dir}/ci/run-deploy.sh" ]; then
-    return 0
-  fi
-
-  clone_push_repo "$clone_dir"
+  resolve_push_tree "${1:-.}" >/dev/null
 }

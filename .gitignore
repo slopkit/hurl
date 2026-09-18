@@ -3,7 +3,7 @@
 /test/.state/
 /test/lib/.state/
 
-# SlopKit Push repo clone during CI / local deploy setup
+# Leftover Push checkout from older CI jobs
 /.push/
 
 # devenv

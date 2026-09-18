@@ -14,7 +14,6 @@ resolve_deploy_script() {
   local ci_dir
   ci_dir="$(resolve_push_ci_dir "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")"
   PUSH_SCRIPT="${ci_dir}/deploy.sh"
-  [ -x "$PUSH_SCRIPT" ] || chmod +x "$PUSH_SCRIPT"
 }
 
 setup_in_cluster_kubeconfig() {

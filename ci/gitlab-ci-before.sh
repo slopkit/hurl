@@ -12,7 +12,7 @@ if [ -f "$ROOT/ci/lib/push-clone.sh" ]; then
 elif [ -f "${clone_dir}/ci/lib/push-clone.sh" ]; then
   CLONE_LIB="${clone_dir}/ci/lib/push-clone.sh"
 else
-  echo "ERROR: SlopKit Push ci/ not found. Expected ${clone_dir}/ci (clone failed?)" >&2
+  echo "ERROR: SlopKit Push ci/ not found. Expected ${clone_dir}/ci (prefetch failed?)" >&2
   exit 1
 fi
 

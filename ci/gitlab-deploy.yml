@@ -13,9 +13,10 @@
 #   deploy:
 #     extends: .push:deploy
 #
-# App repos clone this project's ci/ scripts at job start (git + CI_JOB_TOKEN).
-# Add the app project to slopkit/push → Settings → CI/CD → Job token permissions
-# (inbound allowlist), or allow the whole slopkit group.
+# App repos prefetch this project's flake at the catalog component SHA
+# (nix store; later jobs on the same SHA are a hit). Add the app project to
+# slopkit/push → Settings → CI/CD → Job token permissions (inbound allowlist),
+# or allow the whole slopkit group.
 #
 # Deploy target (pick one):
 #   • Host k3s: /etc/rancher/k3s/k3s.yaml on omega (default when runner is the k3s host)
@@ -27,10 +28,11 @@
 #   PUSH_ROOT_DOMAIN         Ingress root domain (default: apps.example.com)
 #   DOCKER_REGISTRY          Image registry (default: $CI_REGISTRY_IMAGE)
 #   PUSH_PROJECT_PATH        SlopKit Push repo path (default: slopkit/push)
-#   PUSH_REF                 SlopKit Push git ref (default: latest; this repo’s own pipelines use main)
-#   PUSH_CLONE_DIR           Checkout directory (default: .push)
-#   PUSH_CLONE_URL           Full git URL override when not using CI_JOB_TOKEN
-#   PUSH_FLAKE_INPUT         Flake input name for SlopKit Push (default: deployer)
+#   PUSH_REF                 SlopKit Push git ref (default: main)
+#   PUSH_SHA                 SlopKit Push commit (catalog component.sha; wins over PUSH_REF)
+#   PUSH_FLAKE               Existing Push tree (nix store path or checkout)
+#   PUSH_CLONE_DIR           Existing Push checkout to reuse (default: .push)
+#   PUSH_CLONE_URL           Git URL or local Push tree when not using CI_JOB_TOKEN
 #   PUSH_S3_ENDPOINT         S3 API URL for runner uploads (default: secret endpoint, ClusterIP if in-cluster DNS)
 #   PUSH_PREVIEW             Set to 1 by .push:review (unique app name, unprotected S3, dotenv URL)
 #   PUSH_PREVIEW_ROOT_DOMAIN Optional Ingress root for previews (default: PUSH_ROOT_DOMAIN)
@@ -40,7 +42,7 @@
 #   REGISTRY_PUSH_PASSWORD   Optional override for image push login
 #   PUSH_ROLLOUT_TIMEOUT     kubectl wait timeout (default: 180s)
 #
-# The importing project must provide flake.nix (inputs push) and deploy.nix.
+# The importing project must provide deploy.nix.
 
 stages:
   - deploy
@@ -65,23 +67,56 @@ variables:
         # shellcheck source=ci/gitlab-ci-before.sh
         . ci/gitlab-ci-before.sh
       else
-        clone_dir="${PUSH_CLONE_DIR:-.push}"
+        clone_dir="${PUSH_FLAKE:-${PUSH_CLONE_DIR:-.push}}"
         if [ ! -f "${clone_dir}/ci/gitlab-ci-before.sh" ]; then
-          if [ -n "${PUSH_CLONE_URL:-}" ]; then
-            rm -rf "$clone_dir"
-            git clone --depth 1 --branch "${PUSH_REF:-latest}" "${PUSH_CLONE_URL}" "$clone_dir"
-          elif [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
-            project="${PUSH_PROJECT_PATH:-slopkit/push}"
-            rm -rf "$clone_dir"
-            git clone --depth 1 --branch "${PUSH_REF:-latest}" \
-              "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${project}.git" \
-              "$clone_dir"
+          if [ -n "${PUSH_CLONE_URL:-}" ] && [ -f "${PUSH_CLONE_URL}/ci/gitlab-ci-before.sh" ]; then
+            clone_dir="$PUSH_CLONE_URL"
           else
-            echo "ERROR: Cannot clone SlopKit Push (set PUSH_CLONE_URL or run in GitLab CI)" >&2
-            exit 1
+            sha="${PUSH_SHA:-}"
+            ref="${PUSH_REF:-main}"
+            project="${PUSH_PROJECT_PATH:-slopkit/push}"
+            if [ "$sha" = "null" ]; then sha=""; fi
+            if [ -n "${PUSH_CLONE_URL:-}" ]; then
+              case "$PUSH_CLONE_URL" in
+                git+*|path:*) url="$PUSH_CLONE_URL" ;;
+                http://*|https://*) url="git+${PUSH_CLONE_URL}" ;;
+                *) echo "ERROR: PUSH_CLONE_URL is not a git URL or Push tree" >&2; exit 1 ;;
+              esac
+            elif [ -n "${CI_SERVER_HOST:-}" ]; then
+              url="git+https://${CI_SERVER_HOST}/${project}"
+            else
+              echo "ERROR: Cannot fetch SlopKit Push (set PUSH_FLAKE, PUSH_CLONE_URL, or run in GitLab CI)" >&2
+              exit 1
+            fi
+            case "$url" in
+              *'?rev='*|*'?ref='*) ;;
+              *)
+                if [ -n "$sha" ]; then url="${url}?rev=${sha}"; else url="${url}?ref=${ref:-main}"; fi
+                ;;
+            esac
+            mkdir -p "${HOME}/.config/nix"
+            if [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
+              if [ ! -f "${HOME}/.config/nix/nix.conf" ] || ! grep -q '^access-tokens' "${HOME}/.config/nix/nix.conf"; then
+                printf 'experimental-features = nix-command flakes\naccess-tokens = %s=%s\n' \
+                  "$CI_SERVER_HOST" "$CI_JOB_TOKEN" >> "${HOME}/.config/nix/nix.conf"
+              fi
+            fi
+            tmp="$(mktemp)"
+            nix flake prefetch --json "$url" >"$tmp"
+            if command -v jq >/dev/null 2>&1; then
+              clone_dir="$(jq -r .storePath "$tmp")"
+            else
+              clone_dir="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["storePath"])' "$tmp")"
+            fi
+            rm -f "$tmp"
+            if [ -z "$clone_dir" ] || [ ! -f "${clone_dir}/ci/gitlab-ci-before.sh" ]; then
+              echo "ERROR: nix flake prefetch did not produce Push ci/ (${url})" >&2
+              exit 1
+            fi
           fi
         fi
         export PUSH_CLONE_DIR="$clone_dir"
+        export PUSH_FLAKE="${PUSH_FLAKE:-$clone_dir}"
         # shellcheck source=/dev/null
         . "${clone_dir}/ci/gitlab-ci-before.sh"
       fi

@@ -3,31 +3,13 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-resolve_push_flake_path() {
-  local clone_dir="${PUSH_CLONE_DIR:-.push}"
-  local repo_root
-  repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-  if [ -n "${PUSH_FLAKE:-}" ] && [ -f "${PUSH_FLAKE}/flake.nix" ]; then
-    realpath "$PUSH_FLAKE"
-    return 0
-  fi
-  if [ -f "${clone_dir}/flake.nix" ]; then
-    realpath "$clone_dir"
-    return 0
-  fi
-  if [ -f "${repo_root}/flake.nix" ] && [ -f "${repo_root}/modules/app.nix" ]; then
-    realpath "$repo_root"
-    return 0
-  fi
-  echo "ERROR: No SlopKit Push flake found (${clone_dir} checkout missing?)" >&2
-  return 1
-}
+# shellcheck source=lib/push-clone.sh
+. "$SCRIPT_DIR/lib/push-clone.sh"
 
 load_wait_app() {
   local deploy_nix="${1:?deploy.nix path required}"
   DEPLOY_NIX_ABS="$(realpath "$deploy_nix")"
-  PUSH_FLAKE="$(resolve_push_flake_path)" || return 1
+  PUSH_FLAKE="$(resolve_push_flake_path "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")" || return 1
 
   local app_json
   app_json="$(nix eval --impure --json --expr "
