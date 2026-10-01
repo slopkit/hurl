@@ -99,8 +99,9 @@ in {
           metadata = {
             namespace = "garage";
             annotations = ingressAnnotations {
+              # kubernetescrd middleware references are <namespace>-<name>.
               "traefik.ingress.kubernetes.io/router.middlewares" =
-                "${app.name}-redirect-primary@kubernetescrd";
+                "garage-${app.name}-redirect-primary@kubernetescrd";
             };
           };
           spec = {

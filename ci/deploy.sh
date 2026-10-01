@@ -129,6 +129,7 @@ apply_manifests() {
   push_dir="$(resolve_push_flake_path 2>/dev/null || echo "${PUSH_FLAKE:-${PUSH_CLONE_DIR:-.push}}")"
   # shellcheck source=apply-manifests.sh
   . "${push_dir}/ci/apply-manifests.sh"
+  warn_missing_issuer_zones "$manifest"
   apply_k8s_manifests "$manifest"
 }
 
@@ -138,6 +139,8 @@ apply_manifests() {
 . "$_DEPLOY_SCRIPT_DIR/ensure-registry-pull-secret.sh"
 # shellcheck source=build-push-image.sh
 . "$_DEPLOY_SCRIPT_DIR/build-push-image.sh"
+# shellcheck source=check-issuer-zones.sh
+. "$_DEPLOY_SCRIPT_DIR/check-issuer-zones.sh"
 
 maybe_login_container_registry() {
   if [ "$APP_TYPE" = "static" ]; then

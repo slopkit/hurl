@@ -45,6 +45,7 @@ assert_not_contains() {
 EXAMPLE="$(eval_objects "$ROOT/apps/example/deploy.nix")"
 assert_contains "example deployment" "$EXAMPLE" '"kind":"Deployment"'
 assert_contains "example service" "$EXAMPLE" '"name":"example"'
+assert_contains "example default storage class" "$EXAMPLE" '"storageClassName":"fast-essential"'
 assert_not_contains "example has no SSO middleware" "$EXAMPLE" "authelia-authelia"
 
 MULTI="$(eval_objects "$ROOT/apps/example-web/deploy.nix")"
@@ -80,7 +81,15 @@ assert_contains "remote image pulls Always" "$REMOTE" '"imagePullPolicy":"Always
 STATIC_NGINX="$(eval_objects "$ROOT/test/fixtures/static-nginx-deploy.nix")"
 assert_contains "static-nginx deployment" "$STATIC_NGINX" '"kind":"Deployment"'
 assert_contains "static-nginx nginx image" "$STATIC_NGINX" "nginx:1.27.4-alpine"
+assert_contains "static-nginx default storage class" "$STATIC_NGINX" '"storageClassName":"fast-essential"'
+assert_not_contains "static-nginx has no omega node pin" "$STATIC_NGINX" '"volume.kubernetes.io/selected-node"'
 assert_not_contains "static-nginx has no S3Bucket" "$STATIC_NGINX" '"kind":"S3Bucket"'
+
+STORAGE_CLASS="$(eval_objects "$ROOT/test/fixtures/storage-class-deploy.nix")"
+assert_contains "dockerfile storage class override" "$STORAGE_CLASS" '"storageClassName":"custom-ssd"'
+
+STATIC_NGINX_CLASS="$(eval_objects "$ROOT/test/fixtures/static-nginx-storage-class.nix")"
+assert_contains "static-nginx storage class override" "$STATIC_NGINX_CLASS" '"storageClassName":"fast-essential-immediate"'
 
 DEPLOY_OUT="$(nix build --impure --no-link --print-out-paths --expr "
   let
@@ -122,6 +131,10 @@ eval_preview_objects() {
     }) eval.config.kubernetes.objects
   "
 }
+
+ALIASES="$(eval_objects "$ROOT/test/fixtures/static-extra-domains.nix")"
+assert_contains "static alias ingress references namespaced middleware" "$ALIASES" '"traefik.ingress.kubernetes.io/router.middlewares":"garage-site-redirect-primary@kubernetescrd"'
+assert_contains "static alias redirect targets primary" "$ALIASES" '"replacement":"https://prod.example.com$1"'
 
 PREVIEW="$(eval_preview_objects "$ROOT/test/fixtures/static-extra-domains.nix" "site-rev-feature" "review.example.com")"
 assert_contains "preview bucket is not deletion-protected" "$PREVIEW" '"deletionProtected":false'
