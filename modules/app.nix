@@ -21,6 +21,16 @@ let
       default = "/data";
       description = "Mount path inside the container";
     };
+
+    class = mkOption {
+      type = types.str;
+      default = "fast-essential";
+      description = ''
+        PersistentVolumeClaim storageClassName.
+        Used for dockerfile component volumes and static-nginx content PVCs.
+        Override when the cluster default differs (e.g. fast-essential-immediate).
+      '';
+    };
   };
 
   resourcesOptions = {

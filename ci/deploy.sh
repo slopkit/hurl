@@ -29,6 +29,8 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 _DEPLOY_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/push-clone.sh
 . "$_DEPLOY_SCRIPT_DIR/lib/push-clone.sh"
+# shellcheck source=lib/ssh.sh
+. "$_DEPLOY_SCRIPT_DIR/lib/ssh.sh"
 
 DEFAULT_SSH_KEY="$REPO_ROOT/test/state/ssh/id_ed25519"
 if [ -z "${SSH_KEY:-}" ] && [ -f "$DEFAULT_SSH_KEY" ]; then
@@ -48,74 +50,6 @@ cd "$REPO_ROOT"
 CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-podman}"
 CONTAINER_PLATFORM="${CONTAINER_PLATFORM:-linux/amd64}"
 STATIC_NGINX_IMAGE="docker.io/library/nginx:1.27.4-alpine"
-
-ssh_common_opts() {
-  local opts=(-p "${DEPLOY_SSH_PORT:-22}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
-  if [ -n "${SSH_KEY:-}" ]; then
-    opts=(-i "$SSH_KEY" "${opts[@]}")
-  fi
-  printf '%s\n' "${opts[@]}"
-}
-
-import_image_to_vm() {
-  local ssh_opts
-  mapfile -t ssh_opts < <(ssh_common_opts)
-
-  import_via() {
-    local target="$1" remote_cmd="$2"
-    "$CONTAINER_RUNTIME" save "$IMAGE" | ssh "${ssh_opts[@]}" "$target" "$remote_cmd"
-  }
-
-  import_via "$VM_HOST" "sudo -n k3s ctr images import -"
-}
-
-can_import_image_locally() {
-  command -v kubectl >/dev/null 2>&1 || return 1
-  if [ -n "${KUBECONFIG:-}" ] && [ -r "${KUBECONFIG}" ]; then
-    return 0
-  fi
-  if [ -r /etc/rancher/k3s/k3s.yaml ]; then
-    return 0
-  fi
-  return 1
-}
-
-import_image_locally() {
-  echo "--- Importing image directly into local k3s ---"
-  local k3s_ctr=(k3s ctr)
-  if ! command -v k3s >/dev/null 2>&1; then
-    if command -v sudo >/dev/null 2>&1; then
-      k3s_ctr=(sudo -n k3s ctr)
-    else
-      return 1
-    fi
-  fi
-  if "$CONTAINER_RUNTIME" save "$IMAGE" | "${k3s_ctr[@]}" images import -; then
-    echo "Imported: $IMAGE"
-    return 0
-  fi
-  if command -v sudo >/dev/null 2>&1; then
-    if "$CONTAINER_RUNTIME" save "$IMAGE" | sudo -n k3s ctr images import -; then
-      echo "Imported: $IMAGE"
-      return 0
-    fi
-  fi
-  return 1
-}
-
-import_image_after_push_failure() {
-  echo "Push failed; importing image directly into the cluster..."
-  if [ -n "$VM_HOST" ]; then
-    import_image_to_vm
-    return 0
-  fi
-  if can_import_image_locally; then
-    import_image_locally
-    return 0
-  fi
-  echo "ERROR: image push failed and no VM host was provided for image import"
-  exit 1
-}
 
 resolve_root_domain() {
   if [ -n "${PUSH_ROOT_DOMAIN:-}" ]; then
@@ -164,25 +98,6 @@ print_vm_welcome() {
   ssh "${ssh_opts[@]}" "$VM_HOST" "cat /run/issue 2>/dev/null || cat /etc/issue" 2>/dev/null || true
 }
 
-prepare_nginx_static_config() {
-  local dockerfile_path="$1"
-  local push_dir
-  push_dir="$(resolve_push_flake_path 2>/dev/null || echo "${PUSH_FLAKE:-${PUSH_CLONE_DIR:-.push}}")"
-
-  if ! grep -qiE 'FROM[[:space:]]+nginx' "$dockerfile_path" 2>/dev/null; then
-    return 0
-  fi
-
-  local nginx_conf="$push_dir/ci/nginx-static.conf"
-  if [ ! -f "$nginx_conf" ]; then
-    echo "WARNING: nginx-based Dockerfile but $nginx_conf not found; using stock nginx config" >&2
-    return 0
-  fi
-
-  cp "$nginx_conf" "$REPO_ROOT/.push-nginx-default.conf"
-  echo "  nginx config: $nginx_conf"
-}
-
 echo ""
 echo "--- Generating manifests ---"
 
@@ -217,100 +132,12 @@ apply_manifests() {
   apply_k8s_manifests "$manifest"
 }
 
-registry_host() {
-  local url="${1:-${CI_REGISTRY:-}}"
-  printf '%s' "${url%%/*}"
-}
-
-resolve_registry_pull_credentials() {
-  if [ -n "${REGISTRY_PULL_USER:-}" ] && [ -n "${REGISTRY_PULL_PASSWORD:-}" ]; then
-    REGISTRY_PULL_SERVER="${REGISTRY_PULL_SERVER:-$(registry_host "${CI_REGISTRY:-}")}"
-    return 0
-  fi
-  if [ -n "${CI_REGISTRY:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ]; then
-    echo "WARNING: REGISTRY_PULL_USER/REGISTRY_PULL_PASSWORD not set; using CI job token." >&2
-    echo "Job tokens expire when the pipeline finishes — set a deploy token on the slopkit group." >&2
-    REGISTRY_PULL_USER="${CI_REGISTRY_USER:-gitlab-ci-token}"
-    REGISTRY_PULL_PASSWORD="$CI_REGISTRY_PASSWORD"
-    REGISTRY_PULL_SERVER="$(registry_host "$CI_REGISTRY")"
-    return 0
-  fi
-  return 1
-}
-
-ensure_registry_pull_secret() {
-  is_static_s3_deploy && return 0
-  resolve_registry_pull_credentials || return 0
-  command -v kubectl >/dev/null 2>&1 || return 0
-
-  echo ""
-  echo "--- Ensuring registry pull secret in namespace $APP_NAME ---"
-  kubectl create namespace "$APP_NAME" --dry-run=client -o yaml | kubectl apply -f -
-  kubectl create secret docker-registry gitlab-registry \
-    --docker-server="$REGISTRY_PULL_SERVER" \
-    --docker-username="$REGISTRY_PULL_USER" \
-    --docker-password="$REGISTRY_PULL_PASSWORD" \
-    -n "$APP_NAME" --dry-run=client -o yaml | kubectl apply -f -
-  kubectl patch serviceaccount default -n "$APP_NAME" \
-    -p '{"imagePullSecrets":[{"name":"gitlab-registry"}]}' 2>/dev/null \
-    || kubectl patch serviceaccount default -n "$APP_NAME" \
-    --type=json \
-    -p='[{"op":"add","path":"/imagePullSecrets/-","value":{"name":"gitlab-registry"}}]' 2>/dev/null \
-    || true
-}
-
-validate_deploy_env() {
-  DEPLOY_NIX_ABS="$(realpath "$DEPLOY_NIX")"
-  PUSH_FLAKE="$(resolve_push_flake_path "$REPO_ROOT")" || exit 1
-
-  local app_json empty=() env_json
-  app_json="$(nix eval --impure --json --expr "
-    let
-      deployLib = import \"${PUSH_FLAKE}/lib/normalize-deploy.nix\" {};
-    in deployLib.listDeployApp (/. + \"${DEPLOY_NIX_ABS#/}\")
-  ")" || {
-    echo "ERROR: failed to evaluate $DEPLOY_NIX" >&2
-    exit 1
-  }
-
-  APP_NAME="$(jq -r '.name' <<<"$app_json")"
-  APP_TYPE="$(jq -r '.type' <<<"$app_json")"
-  COMPONENTS_JSON="$(jq -c '.components' <<<"$app_json")"
-  DOCKERFILE="$(jq -r '.dockerfile' <<<"$app_json")"
-  STATIC_PATHS_JSON="$(jq -c '.staticPaths' <<<"$app_json")"
-  env_json="$(jq -c '.env' <<<"$app_json")"
-
-  if [ -z "$APP_NAME" ] || [ "$APP_NAME" = "null" ]; then
-    echo "ERROR: app.name missing from $DEPLOY_NIX" >&2
-    exit 1
-  fi
-  if [ -z "$APP_TYPE" ] || [ "$APP_TYPE" = "null" ]; then
-    echo "ERROR: app.type missing from $DEPLOY_NIX" >&2
-    exit 1
-  fi
-
-  while read -r key; do
-    local value
-    value="$(jq -r --arg k "$key" '.[$k]' <<<"$env_json")"
-    if [ -z "$value" ]; then
-      empty+=("$key")
-    fi
-  done < <(jq -r 'keys[]' <<<"$env_json")
-
-  if [ "${#empty[@]}" -gt 0 ]; then
-    echo "ERROR: empty app.env values (set GitLab CI/CD variables for variables.* refs):" >&2
-    printf '  - %s\n' "${empty[@]}" >&2
-    exit 1
-  fi
-
-  local count
-  count="$(jq 'length' <<<"$env_json")"
-  if [ "$count" -gt 0 ]; then
-    echo "--- Environment: ${count} variable(s) ---"
-  fi
-
-  export DEPLOY_NIX_ABS PUSH_FLAKE APP_NAME APP_TYPE COMPONENTS_JSON DOCKERFILE STATIC_PATHS_JSON
-}
+# shellcheck source=validate-deploy-env.sh
+. "$_DEPLOY_SCRIPT_DIR/validate-deploy-env.sh"
+# shellcheck source=ensure-registry-pull-secret.sh
+. "$_DEPLOY_SCRIPT_DIR/ensure-registry-pull-secret.sh"
+# shellcheck source=build-push-image.sh
+. "$_DEPLOY_SCRIPT_DIR/build-push-image.sh"
 
 maybe_login_container_registry() {
   if [ "$APP_TYPE" = "static" ]; then
@@ -346,33 +173,6 @@ maybe_login_container_registry
 
 CONTENT_REVISION="${CI_COMMIT_SHORT_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}"
 export CONTENT_REVISION
-
-build_and_push_image() {
-  local image="$1"
-  local dockerfile="$2"
-  local context="$3"
-  local image_latest="${image%:*}:latest"
-
-  echo ""
-  echo "--- Building image: $image ---"
-  prepare_nginx_static_config "$dockerfile"
-
-  local build_ok=1
-  "$CONTAINER_RUNTIME" build \
-    --platform "$CONTAINER_PLATFORM" \
-    --build-arg "TARGETOS=${CONTAINER_PLATFORM%%/*}" \
-    --build-arg "TARGETARCH=${CONTAINER_PLATFORM#*/}" \
-    -t "$image" -f "$dockerfile" "$context" || build_ok=0
-  rm -f "$REPO_ROOT/.push-nginx-default.conf"
-  if [ "$build_ok" -ne 1 ]; then
-    exit 1
-  fi
-  "$CONTAINER_RUNTIME" tag "$image" "$image_latest"
-  IMAGE="$image"
-  "$CONTAINER_RUNTIME" push "$image" || import_image_after_push_failure
-  "$CONTAINER_RUNTIME" push "$image_latest" 2>/dev/null || true
-  echo "Image ready: $image"
-}
 
 IMAGE=""
 IMAGES_NIX=""
@@ -475,11 +275,7 @@ elif [ -n "$VM_HOST" ]; then
   echo ""
   echo "--- Applying manifests to $VM_HOST ---"
 
-  SSH_COMMON=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
-  if [ -n "${SSH_KEY:-}" ]; then
-    SSH_COMMON=(-i "$SSH_KEY" "${SSH_COMMON[@]}")
-  fi
-  SSH_OPTS=(-p "${DEPLOY_SSH_PORT:-22}" "${SSH_COMMON[@]}")
+  mapfile -t SSH_OPTS < <(ssh_common_opts)
 
   KUBECONFIG="$(mktemp)"
   ssh "${SSH_OPTS[@]}" "$VM_HOST" "cat /etc/rancher/k3s/k3s.yaml" >"$KUBECONFIG"

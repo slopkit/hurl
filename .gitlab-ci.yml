@@ -10,6 +10,7 @@ include:
       agency_project: "slopkit/agency"
 stages:
   - sync
+  - check
   - deploy
   - release
 
@@ -30,6 +31,20 @@ variables:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_PIPELINE_SOURCE == "web"
+
+.push:check-rules:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+check:unit:
+  stage: check
+  extends:
+    - .push:shell
+    - .push:check-rules
+  script:
+    - bash ./test/run-unit.sh
 
 build-server-vm-image:
   stage: deploy

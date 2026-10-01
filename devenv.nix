@@ -29,6 +29,10 @@ in
     exec ./test/e2e.sh "$@"
   '';
 
+  scripts.check.exec = ''
+    exec ./test/run-unit.sh "$@"
+  '';
+
   scripts.build-push-image.exec = ''
     nix build .#push-image --print-build-logs "$@"
   '';
