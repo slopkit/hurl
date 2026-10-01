@@ -42,6 +42,15 @@ setup_in_cluster_kubeconfig() {
 }
 
 setup_explicit_kubeconfig() {
+  # When this shell runner is the k3s node, prefer the host kubeconfig over a
+  # CI File variable (e.g. GitLab Agent ci_access injects KUBECONFIG and breaks
+  # local kubectl unless KUBE_CONTEXT is set for the KAS tunnel).
+  local src="/etc/rancher/k3s/k3s.yaml"
+  local user_config="${HOME}/.kube/config"
+  if [ -r "${user_config}" ] || [ -r "${src}" ]; then
+    return 1
+  fi
+
   if [ -n "${KUBECONFIG:-}" ] && [ -f "${KUBECONFIG}" ]; then
     return 0
   fi
