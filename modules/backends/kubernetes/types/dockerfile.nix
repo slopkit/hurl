@@ -21,7 +21,10 @@ in {
           ${app.name} = {
             port = 80;
             extraPorts = [ ];
-            deploy.strategy = "rolling";
+            # Single-replica storage apps share an RWO volume; a rolling update
+            # can run two writers at once (local-path mounts per node). Recreate
+            # stops the old pod first.
+            deploy.strategy = if app.storage.enable && app.replicas <= 1 then "recreate" else "rolling";
             domain = app.domain;
             extraDomains = app.extraDomains;
             prefix = [ "/" ];
