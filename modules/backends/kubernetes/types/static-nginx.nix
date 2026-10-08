@@ -62,6 +62,8 @@ in {
                   configMap.name = "${app.name}-nginx";
                 }
               ];
+            } // lib.optionalAttrs (app.serviceAccountName != null) {
+              inherit (app) serviceAccountName;
             };
           };
         };

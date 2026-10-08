@@ -41,6 +41,7 @@ in {
             dockerfile = app.build.dockerfile;
             healthPath = null;
             privileged = false;
+            serviceAccountName = app.serviceAccountName;
           };
         };
 
@@ -85,6 +86,7 @@ in {
         healthPath,
         privileged,
         imagePullPolicy,
+        serviceAccountName,
       }: {
         metadata.namespace = app.name;
         spec = {
@@ -117,6 +119,8 @@ in {
                 name = "data";
                 persistentVolumeClaim.claimName = storageClaim;
               };
+            } // lib.optionalAttrs (serviceAccountName != null) {
+              inherit serviceAccountName;
             };
           };
         };
@@ -147,6 +151,10 @@ in {
           healthPath = component.healthPath;
           privileged = component.privileged;
           imagePullPolicy = component.imagePullPolicy or "IfNotPresent";
+          serviceAccountName =
+            if component.serviceAccountName or null != null
+            then component.serviceAccountName
+            else app.serviceAccountName;
         }
       ) effectiveComponents;
 

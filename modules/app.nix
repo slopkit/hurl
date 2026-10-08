@@ -150,6 +150,12 @@ let
         default = false;
         description = "Run the container privileged (bwrap / KVM).";
       };
+
+      serviceAccountName = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "Kubernetes ServiceAccount for the component pod. Null inherits app.serviceAccountName";
+      };
     };
   });
 in {
@@ -298,6 +304,17 @@ in {
       type = types.int;
       default = 1;
       description = "Default replica count";
+    };
+
+    serviceAccountName = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = ''
+        Default Kubernetes ServiceAccount for component pods. Null leaves the
+        namespace `default` ServiceAccount in place (the generated Deployment
+        omits `serviceAccountName`). The ServiceAccount must already exist in
+        the app namespace.
+      '';
     };
 
     components = mkOption {
