@@ -62,11 +62,15 @@ in {
             httpGet = { path = healthPath; inherit port; };
             initialDelaySeconds = 10;
             periodSeconds = 30;
+            timeoutSeconds = 10;
+            failureThreshold = 6;
           };
           readinessProbe = {
             httpGet = { path = healthPath; inherit port; };
             initialDelaySeconds = 5;
             periodSeconds = 10;
+            timeoutSeconds = 5;
+            failureThreshold = 6;
           };
         };
 
