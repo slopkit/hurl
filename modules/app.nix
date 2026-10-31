@@ -283,6 +283,19 @@ in {
           };
         }
         ```
+
+        Push also exports a few names of its own, so a deploy.nix does not have to
+        spell out cluster DNS: `PUSH_POSTGRES_HOST` is the address of the Postgres
+        instance Push provisions (the headless service, which resolves to the pod
+        rather than the ClusterIP). Reference it the same way, and compare against
+        `""` rather than relying on `or` — an unset reference evaluates to an empty
+        string:
+
+        ```nix
+        host = if variables.PUSH_POSTGRES_HOST or "" != ""
+               then variables.PUSH_POSTGRES_HOST
+               else "postgresql-hl.postgresql.svc.cluster.local";
+        ```
       '';
     };
 

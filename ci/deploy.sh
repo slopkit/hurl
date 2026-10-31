@@ -177,6 +177,13 @@ maybe_login_container_registry
 CONTENT_REVISION="${CI_COMMIT_SHORT_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}"
 export CONTENT_REVISION
 
+# Where the Postgres instance Push provisions actually lives, so a deploy.nix
+# never spells out cluster DNS. It is the headless service on purpose: it
+# resolves to the pod's own address, so it keeps working when a pod cannot reach
+# the ClusterIP. Referenced as `variables.PUSH_POSTGRES_HOST`; the value is read
+# from this environment during `nix build` (normalize-deploy.nix uses getEnv).
+export PUSH_POSTGRES_HOST="${PUSH_POSTGRES_HOST:-postgresql-hl.postgresql.svc.cluster.local}"
+
 IMAGE=""
 IMAGES_NIX=""
 PREVIEW_NIX=""
