@@ -49,12 +49,25 @@ let
 
   deployOptions = {
     strategy = mkOption {
-      type = types.enum [ "rolling" "recreate" ];
-      default = "rolling";
+      type = types.nullOr (types.enum [ "rolling" "recreate" ]);
+      default = null;
       description = ''
         How a new revision replaces the old one (Fly `[deploy] strategy`).
         `rolling` is Kubernetes RollingUpdate.
         `recreate` stops the old pod before starting the new one (single-writer volumes).
+        Null derives it: `recreate` for a single-replica app with storage (an
+        RWO volume cannot be mounted by two pods, so a rolling update stalls on
+        the old pod and leaves the new one Pending), else `rolling`.
+      '';
+    };
+
+    terminationGracePeriodSeconds = mkOption {
+      type = types.ints.positive;
+      default = 30;
+      description = ''
+        Seconds the pod gets between SIGTERM and SIGKILL. Raise it for an app
+        that drains work on shutdown (a runtime finishing in-flight jobs), and
+        keep the app's own drain budget below it.
       '';
     };
   };

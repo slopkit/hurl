@@ -85,6 +85,14 @@ assert_contains "static-nginx default storage class" "$STATIC_NGINX" '"storageCl
 assert_not_contains "static-nginx has no omega node pin" "$STATIC_NGINX" '"volume.kubernetes.io/selected-node"'
 assert_not_contains "static-nginx has no S3Bucket" "$STATIC_NGINX" '"kind":"S3Bucket"'
 
+DRAIN="$(eval_objects "$ROOT/test/fixtures/drain-deploy.nix")"
+# A single-replica app with an RWO volume cannot roll: the second pod stays
+# Pending on the volume, the old pod is never terminated, and the rollout times
+# out. Derive Recreate instead of waiting for `maxSurge`.
+assert_contains "single-replica storage app recreates" "$DRAIN" '"type":"Recreate"'
+assert_contains "termination grace period is applied" "$DRAIN" '"terminationGracePeriodSeconds":120'
+assert_contains "liveness budget is 3s" "$DRAIN" '"livenessProbe":{"failureThreshold":6,"httpGet":{"path":"/healthz","port":80},"initialDelaySeconds":10,"periodSeconds":30,"timeoutSeconds":3}'
+
 STORAGE_CLASS="$(eval_objects "$ROOT/test/fixtures/storage-class-deploy.nix")"
 assert_contains "dockerfile storage class override" "$STORAGE_CLASS" '"storageClassName":"custom-ssd"'
 
