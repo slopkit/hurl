@@ -21,10 +21,6 @@ in {
           ${app.name} = {
             port = 80;
             extraPorts = [ ];
-            # Single-replica storage apps share an RWO volume; a rolling update
-            # can run two writers at once (local-path mounts per node). Recreate
-            # stops the old pod first.
-            deploy.strategy = if app.storage.enable && app.replicas <= 1 then "recreate" else "rolling";
             domain = app.domain;
             extraDomains = app.extraDomains;
             prefix = [ "/" ];
@@ -56,20 +52,25 @@ in {
           secretRef.name = "${app.name}-${componentName}-env";
         });
 
+      # A 1s budget (the API default when the field is omitted) reads a busy
+      # event loop as a dead one. Keep the timeout wide enough for a loaded
+      # process to answer and require three consecutive misses; a wedged
+      # process still recreates, and an app that drains its work on SIGTERM
+      # (`deploy.terminationGracePeriodSeconds`) is not interrupted mid-job.
       probesFor = { healthPath, port }:
         lib.optionalAttrs (healthPath != null) {
           livenessProbe = {
             httpGet = { path = healthPath; inherit port; };
             initialDelaySeconds = 10;
             periodSeconds = 30;
-            timeoutSeconds = 10;
+            timeoutSeconds = 3;
             failureThreshold = 6;
           };
           readinessProbe = {
             httpGet = { path = healthPath; inherit port; };
             initialDelaySeconds = 5;
             periodSeconds = 10;
-            timeoutSeconds = 5;
+            timeoutSeconds = 3;
             failureThreshold = 6;
           };
         };
@@ -80,6 +81,7 @@ in {
         port,
         extraPorts,
         strategy,
+        terminationGracePeriodSeconds,
         envFrom,
         cpu,
         memory,
@@ -103,6 +105,7 @@ in {
           template = {
             metadata.labels.app = name;
             spec = {
+              inherit terminationGracePeriodSeconds;
               imagePullSecrets = pullSecrets;
               containers.${name} = {
                 inherit image imagePullPolicy;
@@ -134,6 +137,20 @@ in {
         if component.image != "" then component.image
         else "${app.registry}/${app.name}/${name}:latest";
 
+      replicasFor = component:
+        if component.replicas != null then component.replicas else app.replicas;
+
+      # Single-replica storage apps share an RWO volume: a rolling update
+      # schedules a second pod that cannot mount it, so the new pod stays
+      # Pending, the old pod is never terminated, and the rollout times out with
+      # `1 old replicas are pending termination`. Derive `recreate` for that
+      # shape unless the app asked for a strategy explicitly.
+      strategyFor = component:
+        let explicit = component.deploy.strategy or null;
+        in if explicit != null then explicit
+        else if component.storage.enable && replicasFor component <= 1 then "recreate"
+        else "rolling";
+
     in {
       kubernetes.resources.deployments = lib.mapAttrs (name: component:
         mkDeployment {
@@ -141,14 +158,16 @@ in {
           image = componentImage name component;
           port = component.port;
           extraPorts = component.extraPorts or [ ];
-          strategy = component.deploy.strategy or "rolling";
+          strategy = strategyFor component;
+          terminationGracePeriodSeconds =
+            component.deploy.terminationGracePeriodSeconds or 30;
           envFrom = envFromFor {
             componentName = name;
             componentEnv = component.env;
           };
           cpu = if component.resources.cpu != null then component.resources.cpu else app.resources.cpu;
           memory = if component.resources.memory != null then component.resources.memory else app.resources.memory;
-          replicas = if component.replicas != null then component.replicas else app.replicas;
+          replicas = replicasFor component;
           storageEnable = component.storage.enable;
           storagePath = component.storage.path;
           storageClaim = "${name}-data";
