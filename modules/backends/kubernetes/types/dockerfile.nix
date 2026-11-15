@@ -53,24 +53,23 @@ in {
         });
 
       # A 1s budget (the API default when the field is omitted) reads a busy
-      # event loop as a dead one. Keep the timeout wide enough for a loaded
-      # process to answer and require three consecutive misses; a wedged
-      # process still recreates, and an app that drains its work on SIGTERM
-      # (`deploy.terminationGracePeriodSeconds`) is not interrupted mid-job.
+      # event loop as a dead one, and a liveness kill is a SIGKILL with no
+      # drain. Keep the window wide enough for a loaded process to answer and
+      # require six consecutive misses, so only a wedged process recreates.
       probesFor = { healthPath, port }:
         lib.optionalAttrs (healthPath != null) {
           livenessProbe = {
             httpGet = { path = healthPath; inherit port; };
             initialDelaySeconds = 10;
             periodSeconds = 30;
-            timeoutSeconds = 3;
+            timeoutSeconds = 10;
             failureThreshold = 6;
           };
           readinessProbe = {
             httpGet = { path = healthPath; inherit port; };
             initialDelaySeconds = 5;
             periodSeconds = 10;
-            timeoutSeconds = 3;
+            timeoutSeconds = 5;
             failureThreshold = 6;
           };
         };

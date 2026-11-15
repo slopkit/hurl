@@ -91,7 +91,7 @@ DRAIN="$(eval_objects "$ROOT/test/fixtures/drain-deploy.nix")"
 # out. Derive Recreate instead of waiting for `maxSurge`.
 assert_contains "single-replica storage app recreates" "$DRAIN" '"type":"Recreate"'
 assert_contains "termination grace period is applied" "$DRAIN" '"terminationGracePeriodSeconds":120'
-assert_contains "liveness budget is 3s" "$DRAIN" '"livenessProbe":{"failureThreshold":6,"httpGet":{"path":"/healthz","port":80},"initialDelaySeconds":10,"periodSeconds":30,"timeoutSeconds":3}'
+assert_contains "liveness budget is 10s" "$DRAIN" '"livenessProbe":{"failureThreshold":6,"httpGet":{"path":"/healthz","port":80},"initialDelaySeconds":10,"periodSeconds":30,"timeoutSeconds":10}'
 
 STORAGE_CLASS="$(eval_objects "$ROOT/test/fixtures/storage-class-deploy.nix")"
 assert_contains "dockerfile storage class override" "$STORAGE_CLASS" '"storageClassName":"custom-ssd"'
