@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Security
 
-- Fixed exposure to upstream nginx HTTP/2 vulnerabilities for `static-nginx` apps: the container now tracks the `nginx:latest` image with `imagePullPolicy: Always`, so a redeploy or pod restart picks up the patched nginx instead of the image cached on the node.
+- `static-nginx` apps now run `docker.io/library/nginx:latest` with `imagePullPolicy: Always`, so a redeploy or pod restart picks up upstream nginx HTTP/2 fixes instead of the image cached on the node.
 
-[Unreleased]: https://gitlab.techtailors.net/slopkit/push/-/commits/main
+### Changed
+
+- `static-nginx` apps moved from the `nginx:alpine` base image to `docker.io/library/nginx:latest`; the deploy job removes the old image from the node and pulls the new one for the target platform before applying manifests.
+
+[Unreleased]: https://gitlab.techtailors.net/slopkit/push/-/compare/1.2.3...main
