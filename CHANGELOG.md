@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
-- `static-nginx` apps moved from the `nginx:alpine` base image to `docker.io/library/nginx:latest`; the deploy job removes the old image from the node and pulls the new one for the target platform before applying manifests.
+- `static-nginx` apps moved from the pinned `nginx:1.27.4-alpine` image to `docker.io/library/nginx:latest`, which the deploy job pulls for the target platform (`CONTAINER_PLATFORM`) before applying manifests.
+- The `apps/example-web` frontend Dockerfile builds from `nginx:latest` instead of `nginx:1.27-alpine`.
 
 [Unreleased]: https://gitlab.techtailors.net/slopkit/push/-/compare/1.2.3...main
