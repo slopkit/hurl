@@ -2,7 +2,7 @@
 
 let
   inherit (lib) mkIf optionalAttrs filterAttrs;
-  staticImage = "docker.io/library/nginx:1.27.4-alpine";
+  staticImage = "docker.io/library/nginx:latest";
   staticNginxConf = builtins.readFile ../../../../ci/nginx-static.conf;
 
   containerResources = cpu: memory:
@@ -35,7 +35,7 @@ in {
               imagePullSecrets = pullSecrets;
               containers.${app.name} = {
                 image = staticImage;
-                imagePullPolicy = "IfNotPresent";
+                imagePullPolicy = "Always";
                 ports = [{ containerPort = 80; protocol = "TCP"; }];
                 inherit envFrom;
                 volumeMounts = [

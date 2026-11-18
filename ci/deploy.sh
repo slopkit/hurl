@@ -49,7 +49,7 @@ cd "$REPO_ROOT"
 
 CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-podman}"
 CONTAINER_PLATFORM="${CONTAINER_PLATFORM:-linux/amd64}"
-STATIC_NGINX_IMAGE="docker.io/library/nginx:1.27.4-alpine"
+STATIC_NGINX_IMAGE="docker.io/library/nginx:latest"
 
 resolve_root_domain() {
   if [ -n "${PUSH_ROOT_DOMAIN:-}" ]; then

@@ -80,7 +80,7 @@ assert_contains "remote image pulls Always" "$REMOTE" '"imagePullPolicy":"Always
 
 STATIC_NGINX="$(eval_objects "$ROOT/test/fixtures/static-nginx-deploy.nix")"
 assert_contains "static-nginx deployment" "$STATIC_NGINX" '"kind":"Deployment"'
-assert_contains "static-nginx nginx image" "$STATIC_NGINX" "nginx:1.27.4-alpine"
+assert_contains "static-nginx nginx image" "$STATIC_NGINX" "nginx:latest"
 assert_contains "static-nginx default storage class" "$STATIC_NGINX" '"storageClassName":"fast-essential"'
 assert_not_contains "static-nginx has no omega node pin" "$STATIC_NGINX" '"volume.kubernetes.io/selected-node"'
 assert_not_contains "static-nginx has no S3Bucket" "$STATIC_NGINX" '"kind":"S3Bucket"'

@@ -1,3 +1,3 @@
-FROM nginx:1.27-alpine
+FROM nginx:latest
 COPY frontend/index.html /usr/share/nginx/html/index.html
 EXPOSE 80
