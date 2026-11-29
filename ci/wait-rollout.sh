@@ -114,8 +114,14 @@ wait_for_rollout() {
 
   echo "=== Waiting for $APP_NAME ($APP_TYPE) ==="
   if [ "$APP_TYPE" = "static" ]; then
-    kubectl wait --for=jsonpath='{.status.ready}'=true \
-      "s3bucket.s3.techtailors.net/${APP_NAME}" -n "$APP_NAME" --timeout="$timeout"
+    if ! kubectl wait --for=jsonpath='{.status.ready}'=true \
+      "s3bucket.s3.techtailors.net/${APP_NAME}" -n "$APP_NAME" --timeout="$timeout"; then
+      echo "=== S3Bucket ${APP_NAME} did not become ready; bucket and namespace state follow ===" >&2
+      kubectl get "s3bucket.s3.techtailors.net/${APP_NAME}" -n "$APP_NAME" -o wide >&2 || true
+      kubectl describe "s3bucket.s3.techtailors.net/${APP_NAME}" -n "$APP_NAME" >&2 || true
+      kubectl get events -n "$APP_NAME" --sort-by=.lastTimestamp 2>/dev/null | tail -n 30 >&2 || true
+      return 1
+    fi
     return 0
   fi
 
