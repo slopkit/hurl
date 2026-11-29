@@ -22,6 +22,13 @@ assert_eq() {
 assert_eq "preview name" "$(push_preview_app_name "example-static" "feature-x")" "example-static-rev-feature-x"
 assert_eq "preview name is dns-1123" "$(push_preview_app_name "Roast" "My/Branch")" "roast-rev-my-branch"
 
+domain="techtailors.net"
+limit="$(push_preview_name_limit "$domain")"
+name="$(push_preview_app_name "example-static" "wito-investigate-ci-failures-stability" "$limit")"
+[ "${#name}" -le "$limit" ] || fail "static preview name ${#name} exceeds the limit $limit"
+[ "$(( ${#name} + 1 + ${#domain} ))" -le 63 ] || fail "static preview bucket ${name}.${domain} exceeds 63 bytes"
+echo "ok: static preview name leaves room for the S3 bucket domain"
+
 PUSH_PREVIEW= push_is_preview && fail "unset PUSH_PREVIEW should not be preview"
 PUSH_PREVIEW=0 push_is_preview && fail "PUSH_PREVIEW=0 should not be preview"
 PUSH_PREVIEW=1 push_is_preview || fail "PUSH_PREVIEW=1 should be preview"

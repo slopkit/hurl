@@ -37,7 +37,16 @@ load_wait_app() {
   # shellcheck source=preview.sh
   . "${SCRIPT_DIR}/preview.sh"
   if push_is_preview; then
-    APP_NAME="$(push_preview_app_name "$APP_NAME" "${CI_COMMIT_REF_SLUG:-${CI_ENVIRONMENT_SLUG:-preview}}")"
+    if [ -n "${PUSH_APP_NAME:-}" ]; then
+      # The deploy job's dotenv carries the exact preview name it applied.
+      APP_NAME="$PUSH_APP_NAME"
+    else
+      preview_limit=63
+      if [ "$APP_TYPE" = "static" ]; then
+        preview_limit="$(push_preview_name_limit "${PUSH_PREVIEW_ROOT_DOMAIN:-${PUSH_ROOT_DOMAIN:-}}")"
+      fi
+      APP_NAME="$(push_preview_app_name "$APP_NAME" "${CI_COMMIT_REF_SLUG:-${CI_ENVIRONMENT_SLUG:-preview}}" "$preview_limit")"
+    fi
   fi
 }
 

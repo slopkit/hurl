@@ -17,12 +17,24 @@ push_preview_dns_label() {
   printf '%s' "$s"
 }
 
+# S3 bucket names are capped at 63 bytes, and the static backend uses
+# "<app>.<rootDomain>" as the bucket. Leave room for the dot and the domain so
+# a long branch slug cannot produce a bucket the S3 operator will never create.
+push_preview_name_limit() {
+  local domain="${1:-}" limit=63
+  if [ -n "$domain" ]; then
+    limit=$((63 - 1 - ${#domain}))
+  fi
+  if [ "$limit" -lt 1 ]; then limit=1; fi
+  printf '%s' "$limit"
+}
+
 push_preview_app_name() {
-  local base slug name
+  local base slug name limit="${3:-63}"
   base="$(push_preview_dns_label "${1:?}")"
   slug="$(push_preview_dns_label "${2:?}")"
   name="${base}-rev-${slug}"
-  name="$(printf '%s' "$name" | cut -c1-63)"
+  name="$(printf '%s' "$name" | cut -c1-"$limit")"
   name="${name%-}"
   printf '%s\n' "$name"
 }
