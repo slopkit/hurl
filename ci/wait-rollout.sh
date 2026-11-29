@@ -37,7 +37,16 @@ load_wait_app() {
   # shellcheck source=preview.sh
   . "${SCRIPT_DIR}/preview.sh"
   if push_is_preview; then
-    APP_NAME="$(push_preview_app_name "$APP_NAME" "${CI_COMMIT_REF_SLUG:-${CI_ENVIRONMENT_SLUG:-preview}}")"
+    if [ -n "${PUSH_APP_NAME:-}" ]; then
+      # The deploy job's dotenv carries the exact preview name it applied.
+      APP_NAME="$PUSH_APP_NAME"
+    else
+      preview_limit=63
+      if [ "$APP_TYPE" = "static" ]; then
+        preview_limit="$(push_preview_name_limit "${PUSH_PREVIEW_ROOT_DOMAIN:-${PUSH_ROOT_DOMAIN:-}}")"
+      fi
+      APP_NAME="$(push_preview_app_name "$APP_NAME" "${CI_COMMIT_REF_SLUG:-${CI_ENVIRONMENT_SLUG:-preview}}" "$preview_limit")"
+    fi
   fi
 }
 
@@ -73,6 +82,38 @@ prepare_wait_kubeconfig() {
   export KUBECONFIG
 }
 
+# kubectl reports "exceeded its progress deadline" immediately for a Deployment
+# whose last rollout never became ready, even when the Deployment is Available
+# now and nothing changed. That stale verdict is not a failed deploy: it is what
+# reddened a daily maintenance schedule three times in a row. Pass only when the
+# controller has observed the current generation and the Deployment is
+# Available; otherwise show the real state and fail.
+deployment_currently_available() {
+  local name="$1" ns="$2" gen observed available
+  gen="$(kubectl get deployment "$name" -n "$ns" -o jsonpath='{.metadata.generation}' 2>/dev/null || true)"
+  observed="$(kubectl get deployment "$name" -n "$ns" -o jsonpath='{.status.observedGeneration}' 2>/dev/null || true)"
+  available="$(kubectl get deployment "$name" -n "$ns" -o jsonpath='{.status.conditions[?(@.type=="Available")].status}' 2>/dev/null || true)"
+  [ -n "$gen" ] && [ "$gen" = "$observed" ] && [ "$available" = "True" ]
+}
+
+wait_deployment() {
+  local name="$1" ns="$2" timeout="$3" output
+  if output="$(kubectl rollout status "deployment/${name}" -n "$ns" --timeout="$timeout" 2>&1)"; then
+    printf '%s\n' "$output"
+    return 0
+  fi
+  printf '%s\n' "$output" >&2
+  if deployment_currently_available "$name" "$ns"; then
+    echo "=== ${name} is Available at its current generation; the rollout verdict is from an earlier attempt ==="
+    return 0
+  fi
+  echo "=== ${name} is not ready; deployment and pod state follow ===" >&2
+  kubectl get deployment "$name" -n "$ns" -o wide >&2 || true
+  kubectl describe deployment "$name" -n "$ns" | tail -n 40 >&2 || true
+  kubectl get pods -n "$ns" -o wide >&2 || true
+  return 1
+}
+
 wait_for_rollout() {
   local deploy_nix="${1:-${DEPLOY_NIX:?DEPLOY_NIX is required}}"
   load_wait_app "$deploy_nix" || return 1
@@ -82,19 +123,25 @@ wait_for_rollout() {
 
   echo "=== Waiting for $APP_NAME ($APP_TYPE) ==="
   if [ "$APP_TYPE" = "static" ]; then
-    kubectl wait --for=jsonpath='{.status.ready}'=true \
-      "s3bucket.s3.techtailors.net/${APP_NAME}" -n "$APP_NAME" --timeout="$timeout"
+    if ! kubectl wait --for=jsonpath='{.status.ready}'=true \
+      "s3bucket.s3.techtailors.net/${APP_NAME}" -n "$APP_NAME" --timeout="$timeout"; then
+      echo "=== S3Bucket ${APP_NAME} did not become ready; bucket and namespace state follow ===" >&2
+      kubectl get "s3bucket.s3.techtailors.net/${APP_NAME}" -n "$APP_NAME" -o wide >&2 || true
+      kubectl describe "s3bucket.s3.techtailors.net/${APP_NAME}" -n "$APP_NAME" >&2 || true
+      kubectl get events -n "$APP_NAME" --sort-by=.lastTimestamp 2>/dev/null | tail -n 30 >&2 || true
+      return 1
+    fi
     return 0
   fi
 
   if [ "$(jq 'length' <<<"$COMPONENTS_JSON")" -gt 0 ]; then
     while read -r name; do
-      kubectl rollout status "deployment/${name}" -n "$APP_NAME" --timeout="$timeout"
+      wait_deployment "$name" "$APP_NAME" "$timeout"
     done < <(jq -r 'keys[]' <<<"$COMPONENTS_JSON")
     return 0
   fi
 
-  kubectl rollout status "deployment/${APP_NAME}" -n "$APP_NAME" --timeout="$timeout"
+  wait_deployment "$APP_NAME" "$APP_NAME" "$timeout"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

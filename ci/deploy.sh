@@ -163,10 +163,14 @@ validate_deploy_env
 . "${PUSH_FLAKE}/ci/preview.sh"
 if push_is_preview; then
   export PUSH_PREVIEW=1
-  APP_NAME="$(push_preview_app_name "$APP_NAME" "${CI_COMMIT_REF_SLUG:-${CI_ENVIRONMENT_SLUG:-preview}}")"
   if [ -n "${PUSH_PREVIEW_ROOT_DOMAIN:-}" ]; then
     DEPLOY_ROOT_DOMAIN="$PUSH_PREVIEW_ROOT_DOMAIN"
   fi
+  preview_limit=63
+  if [ "$APP_TYPE" = "static" ]; then
+    preview_limit="$(push_preview_name_limit "$DEPLOY_ROOT_DOMAIN")"
+  fi
+  APP_NAME="$(push_preview_app_name "$APP_NAME" "${CI_COMMIT_REF_SLUG:-${CI_ENVIRONMENT_SLUG:-preview}}" "$preview_limit")"
   echo "  preview app: $APP_NAME"
   echo "  preview url: $(push_preview_environment_url "$APP_NAME" "$DEPLOY_ROOT_DOMAIN")"
   export APP_NAME

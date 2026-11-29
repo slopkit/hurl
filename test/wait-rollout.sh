@@ -82,6 +82,29 @@ PUSH_ROLLOUT_TIMEOUT=60s run_wait "$ROOT/apps/example/deploy.nix"
 assert_log "timeout is configurable" \
   "kubectl rollout status deployment/example -n example --timeout=60s"
 
+# kubectl reports a stale progress deadline for a Deployment whose last rollout
+# never became ready, even when the Deployment is Available now. The wait must
+# pass when the controller observed the current generation and it is Available.
+cat >"$WORKDIR/bin/kubectl" <<EOF
+#!/usr/bin/env bash
+echo "kubectl \$*" >>"$WORKDIR/logs"
+case "\$*" in
+  "rollout status deployment/example -n example --timeout=180s")
+    echo 'error: deployment "example" exceeded its progress deadline' >&2
+    exit 1
+    ;;
+  *jsonpath={.metadata.generation}*) echo 7 ;;
+  *jsonpath={.status.observedGeneration}*) echo 7 ;;
+  *jsonpath={.status.conditions*Available*}) echo True ;;
+  *) echo "unexpected kubectl \$*" >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$WORKDIR/bin/kubectl"
+if ! run_wait "$ROOT/apps/example/deploy.nix"; then
+  fail "a stale progress deadline on an Available deployment should pass"
+fi
+echo "ok: stale progress deadline with an Available deployment passes"
+
 cat >"$WORKDIR/bin/kubectl" <<EOF
 #!/usr/bin/env bash
 echo "kubectl \$*" >>"$WORKDIR/logs"
