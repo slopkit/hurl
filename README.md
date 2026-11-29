@@ -16,25 +16,29 @@ include:
     inputs:
       deploy_nix: deploy.nix
       push_root_domain: example.com
-
-deploy:
-  extends: .push:deploy
-
-# wait is provided by the component and needs: [deploy]
-# Override or hide it if the deploy job is not named deploy.
-
-deploy_review:
-  extends: .push:review
-
-wait_review:
-  extends: .push:review-wait
-  needs: [deploy_review]
-
-stop_review:
-  extends: .push:stop-review
+      environment_url: https://example.com
 ```
 
-After apply, a `wait` job blocks until the rollout finishes (`kubectl rollout status`, or S3Bucket ready for static apps). Set `PUSH_ROLLOUT_TIMEOUT` (default `180s`) to change the timeout.
+The component creates `deploy`, `wait`, `deploy_review`, `wait_review` and
+`stop_review`. A project adds a job of the same name only for what is genuinely
+its own; GitLab merges it over the component's definition, so the script,
+variables, tags and rules stay:
+
+```yaml
+deploy:
+  needs: [test, build]
+```
+
+Production deploys run on the default branch and are excluded from scheduled
+pipelines. A project that does want a scheduled deploy overrides `deploy`'s
+`rules`. Deploy and wait jobs are `interruptible: false`, so a newer pipeline
+cannot cancel a rollout halfway.
+
+After apply, `wait` blocks until the rollout finishes (`kubectl rollout status`,
+or S3Bucket ready for static apps). It needs `deploy` optionally, and treats a
+Deployment that is already `Available` at its current generation as success, so
+a stale "progress deadline exceeded" verdict from an earlier rollout does not
+fail the job. Set `PUSH_ROLLOUT_TIMEOUT` (default `180s`) to change the timeout.
 
 Production deploys run on the default branch. Merge requests get a preview at `<app>-rev-<slug>.<rootDomain>`. Stopping the GitLab environment purges preview S3 objects, then deletes the preview resources. Production buckets stay deletion-protected.
 

@@ -1,5 +1,11 @@
 include:
-  - local: ci/gitlab-deploy.yml
+  # Self-include the component from the branch under test. This repo's example
+  # jobs extend the same .push:* templates every consumer gets, and the pipeline
+  # that changes the component runs the version it is proposing.
+  - component: $CI_SERVER_FQDN/slopkit/push/deploy@$CI_COMMIT_REF_NAME
+    inputs:
+      push_root_domain: techtailors.net
+      push_project_path: slopkit/push
 
   - project: "slopkit/agency"
     ref: "main"
@@ -37,6 +43,28 @@ variables:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_PIPELINE_SOURCE == "web"
+
+# The component's default jobs target a root deploy.nix; this repo deploys the
+# named examples below instead.
+deploy:
+  rules:
+    - when: never
+
+wait:
+  rules:
+    - when: never
+
+deploy_review:
+  rules:
+    - when: never
+
+wait_review:
+  rules:
+    - when: never
+
+stop_review:
+  rules:
+    - when: never
 
 check:unit:
   stage: check

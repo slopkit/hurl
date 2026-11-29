@@ -73,6 +73,38 @@ prepare_wait_kubeconfig() {
   export KUBECONFIG
 }
 
+# kubectl reports "exceeded its progress deadline" immediately for a Deployment
+# whose last rollout never became ready, even when the Deployment is Available
+# now and nothing changed. That stale verdict is not a failed deploy: it is what
+# reddened a daily maintenance schedule three times in a row. Pass only when the
+# controller has observed the current generation and the Deployment is
+# Available; otherwise show the real state and fail.
+deployment_currently_available() {
+  local name="$1" ns="$2" gen observed available
+  gen="$(kubectl get deployment "$name" -n "$ns" -o jsonpath='{.metadata.generation}' 2>/dev/null || true)"
+  observed="$(kubectl get deployment "$name" -n "$ns" -o jsonpath='{.status.observedGeneration}' 2>/dev/null || true)"
+  available="$(kubectl get deployment "$name" -n "$ns" -o jsonpath='{.status.conditions[?(@.type=="Available")].status}' 2>/dev/null || true)"
+  [ -n "$gen" ] && [ "$gen" = "$observed" ] && [ "$available" = "True" ]
+}
+
+wait_deployment() {
+  local name="$1" ns="$2" timeout="$3" output
+  if output="$(kubectl rollout status "deployment/${name}" -n "$ns" --timeout="$timeout" 2>&1)"; then
+    printf '%s\n' "$output"
+    return 0
+  fi
+  printf '%s\n' "$output" >&2
+  if deployment_currently_available "$name" "$ns"; then
+    echo "=== ${name} is Available at its current generation; the rollout verdict is from an earlier attempt ==="
+    return 0
+  fi
+  echo "=== ${name} is not ready; deployment and pod state follow ===" >&2
+  kubectl get deployment "$name" -n "$ns" -o wide >&2 || true
+  kubectl describe deployment "$name" -n "$ns" | tail -n 40 >&2 || true
+  kubectl get pods -n "$ns" -o wide >&2 || true
+  return 1
+}
+
 wait_for_rollout() {
   local deploy_nix="${1:-${DEPLOY_NIX:?DEPLOY_NIX is required}}"
   load_wait_app "$deploy_nix" || return 1
@@ -89,12 +121,12 @@ wait_for_rollout() {
 
   if [ "$(jq 'length' <<<"$COMPONENTS_JSON")" -gt 0 ]; then
     while read -r name; do
-      kubectl rollout status "deployment/${name}" -n "$APP_NAME" --timeout="$timeout"
+      wait_deployment "$name" "$APP_NAME" "$timeout"
     done < <(jq -r 'keys[]' <<<"$COMPONENTS_JSON")
     return 0
   fi
 
-  kubectl rollout status "deployment/${APP_NAME}" -n "$APP_NAME" --timeout="$timeout"
+  wait_deployment "$APP_NAME" "$APP_NAME" "$timeout"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then

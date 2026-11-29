@@ -26,6 +26,12 @@ spec:
     container_platform:
       default: linux/amd64
       description: Target platform for container image builds
+    environment_name:
+      default: production
+      description: GitLab environment name for the production deploy job
+    environment_url:
+      default: ''
+      description: Public URL shown for the production environment (empty for none)
 ---
 .push:shell:
   tags: [nix]
@@ -99,6 +105,16 @@ spec:
   extends: .push:setup
   tags: [nix, k8s]
   stage: $[[ inputs.stage ]]
+  # A deploy must never be cancelled halfway by a newer pipeline. This holds
+  # even when the project sets `default: interruptible: true`.
+  interruptible: false
+  # A dropped runner or a stuck connection is worth a second attempt; a script
+  # failure is the deploy's own verdict and stays red.
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
   variables:
     DEPLOY_NIX: $[[ inputs.deploy_nix ]]
     PUSH_ROOT_DOMAIN: $[[ inputs.push_root_domain ]]
@@ -117,6 +133,10 @@ spec:
         bash "${PUSH_CLONE_DIR:-.push}/ci/run-deploy.sh"
       fi
   rules:
+    # A schedule is a maintenance run, not a release. A project that does want
+    # a scheduled deploy overrides this rule.
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_PIPELINE_SOURCE == "web"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
@@ -124,6 +144,12 @@ spec:
   extends: .push:setup
   tags: [nix, k8s]
   stage: $[[ inputs.stage ]]
+  interruptible: false
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
   variables:
     DEPLOY_NIX: $[[ inputs.deploy_nix ]]
     PUSH_ROOT_DOMAIN: $[[ inputs.push_root_domain ]]
@@ -142,12 +168,28 @@ spec:
         bash "${PUSH_CLONE_DIR:-.push}/ci/run-wait.sh"
       fi
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_PIPELINE_SOURCE == "web"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
+# The production jobs are part of the component. A project that needs `needs`,
+# a guard, a resource group or a path gate declares a job of the same name and
+# GitLab merges it over this one, so it keeps the script, variables and tags.
+deploy:
+  extends: .push:deploy
+  environment:
+    name: $[[ inputs.environment_name ]]
+    url: $[[ inputs.environment_url ]]
+
 wait:
   extends: .push:wait
-  needs: [deploy]
+  # Optional so a path-gated or docs-only deploy does not make `wait`
+  # unschedulable. The wait script treats an already-Available deployment as
+  # success, so it is safe to run when nothing was applied.
+  needs:
+    - job: deploy
+      optional: true
 
 .push:review-wait:
   extends: .push:wait
@@ -175,6 +217,7 @@ wait:
   extends: .push:setup
   tags: [nix, k8s]
   stage: $[[ inputs.stage ]]
+  interruptible: false
   variables:
     PUSH_PREVIEW: "1"
     DEPLOY_NIX: $[[ inputs.deploy_nix ]]
@@ -195,3 +238,18 @@ wait:
   when: manual
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+# The preview jobs are part of the component too. A project with a readiness
+# gate overrides `deploy_review` (usually by replacing `script:`), and GitLab
+# merges the rest of this definition underneath it.
+deploy_review:
+  extends: .push:review
+
+wait_review:
+  extends: .push:review-wait
+  needs:
+    - job: deploy_review
+      optional: true
+
+stop_review:
+  extends: .push:stop-review
