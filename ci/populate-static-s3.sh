@@ -114,8 +114,7 @@ static_s3_try_direct() {
   access="$(static_s3_secret_field "$json" AWS_ACCESS_KEY_ID)" || return 1
   secret_key="$(static_s3_secret_field "$json" AWS_SECRET_ACCESS_KEY)" || return 1
   endpoint="$(static_s3_secret_field "$json" AWS_ENDPOINT_URL)" || return 1
-  # Static website Secrets carry BUCKET; objectStorage Secrets carry S3_BUCKET.
-  bucket="$(static_s3_secret_field "$json" BUCKET || static_s3_secret_field "$json" S3_BUCKET)" || return 1
+  bucket="$(static_s3_secret_field "$json" BUCKET)" || return 1
   region="$(static_s3_secret_field "$json" AWS_DEFAULT_REGION || true)"
   region="${region:-garage}"
   endpoint="$(static_s3_runner_endpoint "$endpoint")"
@@ -160,7 +159,8 @@ static_s3_purge_bucket() {
   access="$(static_s3_secret_field "$json" AWS_ACCESS_KEY_ID)" || return 1
   secret_key="$(static_s3_secret_field "$json" AWS_SECRET_ACCESS_KEY)" || return 1
   endpoint="$(static_s3_secret_field "$json" AWS_ENDPOINT_URL)" || return 1
-  bucket="$(static_s3_secret_field "$json" BUCKET)" || return 1
+  # Static website Secrets carry BUCKET; objectStorage Secrets carry S3_BUCKET.
+  bucket="$(static_s3_secret_field "$json" BUCKET || static_s3_secret_field "$json" S3_BUCKET)" || return 1
   region="$(static_s3_secret_field "$json" AWS_DEFAULT_REGION || true)"
   region="${region:-garage}"
   endpoint="$(static_s3_runner_endpoint "$endpoint")"
@@ -173,7 +173,11 @@ static_s3_purge_bucket() {
   export RCLONE_CONFIG_DST_ENDPOINT="$endpoint"
   export RCLONE_CONFIG_DST_REGION="$region"
   export RCLONE_CONFIG_DST_FORCE_PATH_STYLE=true
-  static_s3_rclone purge "dst:${bucket}" --s3-endpoint "$endpoint"
+  # Objects only: the app's key may not DeleteBucket (Garage answers 403, and
+  # the error aborted the stop before the CRs were deleted). The s3-operator
+  # does not delete Garage buckets or keys either, so an empty bucket and its
+  # key stay in Garage after a preview stops.
+  static_s3_rclone delete "dst:${bucket}" --s3-endpoint "$endpoint"
 }
 
 static_s3_upload_via_pod() {

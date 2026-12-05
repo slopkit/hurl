@@ -16,6 +16,28 @@ fi
 APP_NAME="${PUSH_APP_NAME:-${APP_NAME:-}}"
 APP_TYPE="${PUSH_APP_TYPE:-${APP_TYPE:-}}"
 
+# A stop job does not receive the review job's dotenv, so PUSH_APP_NAME is
+# usually unset there. Derive the preview name from deploy.nix the way
+# deploy.sh does.
+if [ -z "$APP_NAME" ] && [ -n "${DEPLOY_NIX:-}" ]; then
+  # shellcheck source=lib/push-clone.sh
+  . "$SCRIPT_DIR/lib/push-clone.sh"
+  PUSH_FLAKE="$(resolve_push_flake_path "$ROOT")"
+  deploy_nix_abs="$(realpath "$DEPLOY_NIX")"
+  app_json="$(nix eval --impure --json --expr "
+    let deployLib = import \"${PUSH_FLAKE}/lib/normalize-deploy.nix\" {};
+    in deployLib.listDeployApp (/. + \"${deploy_nix_abs#/}\")
+  ")"
+  base_name="$(jq -r '.name' <<<"$app_json")"
+  APP_TYPE="${APP_TYPE:-$(jq -r '.type' <<<"$app_json")}"
+  preview_limit=63
+  if [ "$APP_TYPE" = "static" ]; then
+    preview_limit="$(push_preview_name_limit "${PUSH_PREVIEW_ROOT_DOMAIN:-${PUSH_ROOT_DOMAIN:-}}")"
+  fi
+  APP_NAME="$(push_preview_app_name "$base_name" "${CI_COMMIT_REF_SLUG:-${CI_ENVIRONMENT_SLUG:-preview}}" "$preview_limit")"
+  echo "Preview app (from $DEPLOY_NIX): $APP_NAME"
+fi
+
 if [ -z "$APP_NAME" ]; then
   echo "ERROR: PUSH_APP_NAME is required" >&2
   exit 1
