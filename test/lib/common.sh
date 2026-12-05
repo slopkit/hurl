@@ -21,6 +21,7 @@ DEFAULT_E2E_DEPLOY_NIX=(
   apps/example/deploy.nix
   apps/example-static/deploy.nix
   apps/example-web/deploy.nix
+  apps/example-data/deploy.nix
 )
 DEPLOY_HOST="${DEPLOY_HOST:-deploy@127.0.0.1}"
 KUBECONFIG_PATH="${KUBECONFIG_PATH:-/etc/rancher/k3s/k3s.yaml}"
@@ -263,6 +264,8 @@ verify_pattern() {
     example-static) printf '%s' "Hello World" ;;
     example) printf '%s' "Hello from example" ;;
     example-web) printf '%s' "Hello from frontend" ;;
+    # Each request writes a Postgres row and an S3 object and reads them back.
+    example-data) printf '%s' "postgres: ok.*s3: ok" ;;
     *) die "Set VERIFY_GREP to verify app $APP_NAME" ;;
   esac
 }

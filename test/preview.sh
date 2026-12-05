@@ -44,6 +44,11 @@ mkdir -p "$WORKDIR/bin" "$WORKDIR/logs"
 cat >"$WORKDIR/bin/kubectl" <<KUBE
 #!/usr/bin/env bash
 echo "kubectl \$*" >>"$WORKDIR/logs/kubectl"
+# app.objectStorage bucket: present only when the test says so.
+if [ "\$1" = get ] && [[ "\$2" == s3bucket.*-objects ]]; then
+  [ "\${MOCK_OBJECT_STORAGE:-}" = 1 ]
+  exit
+fi
 if [ "\$1" = get ] && [ "\$2" = secret ]; then
   b64() { printf '%s' "\$1" | base64 -w0 2>/dev/null || printf '%s' "\$1" | base64; }
   printf '%s\n' "{\"data\":{\"AWS_ACCESS_KEY_ID\":\"\$(b64 AKIA)\",\"AWS_SECRET_ACCESS_KEY\":\"\$(b64 secret)\",\"AWS_ENDPOINT_URL\":\"\$(b64 http://10.43.0.10:3900)\",\"BUCKET\":\"\$(b64 preview-bucket)\"}}"
@@ -85,5 +90,14 @@ if [ -s "$WORKDIR/logs/rclone" ]; then
 fi
 grep -q 'delete' "$WORKDIR/logs/kubectl" || fail "preview dockerfile stop should delete namespace"
 echo "ok: preview dockerfile stop skips S3"
+
+: >"$WORKDIR/logs/kubectl"
+: >"$WORKDIR/logs/rclone"
+MOCK_OBJECT_STORAGE=1 PUSH_PREVIEW=1 PUSH_APP_NAME=example-data-rev-feature PUSH_APP_TYPE=dockerfile \
+  bash "$ROOT/ci/stop-preview.sh" || fail "preview objectStorage stop should succeed"
+grep -q 'get secret example-data-rev-feature-objects' "$WORKDIR/logs/kubectl" \
+  || fail "preview objectStorage stop should read the objects Secret"
+grep -q 'purge' "$WORKDIR/logs/rclone" || fail "preview objectStorage stop should purge the bucket"
+echo "ok: preview dockerfile stop purges the objectStorage bucket"
 
 echo "All preview tests passed."

@@ -38,6 +38,7 @@ in {
       "postgresql.yaml".source = "${coreManifests}/postgresql.yaml";
       "cluster-issuer.yaml".source = "${coreManifests}/cluster-issuer.yaml";
       "db-instance.yaml".source = "${coreManifests}/db-instance.yaml";
+      "storage-classes.yaml".source = "${coreManifests}/storage-classes.yaml";
       "s3-crds-buckets.yaml".source = "${coreManifests}/s3-crds-buckets.yaml";
       "s3-crds-instances.yaml".source = "${coreManifests}/s3-crds-instances.yaml";
       "s3-garage.yaml".source = "${coreManifests}/s3-garage.yaml";
@@ -88,6 +89,11 @@ in {
   }];
 
   push.welcome.enable = true;
+
+  # s3-operator runs on the host, outside cluster DNS, and reaches the Garage
+  # admin API named in the S3Instance. The Service's ClusterIP is pinned in
+  # core-manifests/s3-garage.yaml; kube-proxy routes it from the node.
+  networking.hosts."10.43.200.10" = [ "garage.garage.svc" "garage.garage.svc.cluster.local" ];
 
   systemd.services.s3-operator = {
     description = "S3 bucket operator";

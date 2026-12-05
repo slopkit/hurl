@@ -40,7 +40,29 @@ Deployment that is already `Available` at its current generation as success, so
 a stale "progress deadline exceeded" verdict from an earlier rollout does not
 fail the job. Set `PUSH_ROLLOUT_TIMEOUT` (default `180s`) to change the timeout.
 
-Production deploys run on the default branch. Merge requests get a preview at `<app>-rev-<slug>.<rootDomain>`. Stopping the GitLab environment purges preview S3 objects, then deletes the preview resources. Production buckets stay deletion-protected.
+Production deploys run on the default branch. Merge requests get a preview at `<app>-rev-<slug>.<rootDomain>`. Stopping the GitLab environment purges preview S3 objects (static sites and `objectStorage` buckets), then deletes the preview resources, which drops a preview's database. Production buckets and databases stay deletion-protected.
+
+### Postgres and object storage
+
+dockerfile apps can ask for a database and a private bucket in `deploy.nix`:
+
+```nix
+{
+  app = {
+    name = "my-app";
+    type = "dockerfile";
+    postgres.enable = true;        # db-operator Database on DbInstance `postgres-main`
+    objectStorage.enable = true;   # s3-operator S3Bucket `my-app` on S3Instance `garage`
+  };
+}
+```
+
+Every component gets `DATABASE_URL` (plus `POSTGRES_DB`, `POSTGRES_USER`,
+`POSTGRES_PASSWORD`) and `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`,
+`S3_SECRET_ACCESS_KEY`, `S3_REGION` (plus the `AWS_*` equivalents) through
+envFrom. Pods start once the operators have written the Secrets. Override
+`postgres.instance`, `objectStorage.instance` or `objectStorage.bucket` when
+the cluster names differ. `apps/example-data` reads and writes both.
 
 Deploy target (pick one in the consuming project):
 

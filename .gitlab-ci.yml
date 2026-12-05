@@ -199,6 +199,62 @@ stop:example:
     name: review/example/$CI_COMMIT_REF_SLUG
     action: stop
 
+# Local e2e only (gitlab-ci-local sets GITLAB_CI=false): GitLab never runs
+# these, so production keeps no example database or bucket.
+.push:local-only-rules:
+  rules:
+    - if: $GITLAB_CI == "false"
+
+deploy:example-data:
+  stage: deploy
+  extends:
+    - .push:deploy
+    - .push:local-only-rules
+  variables:
+    DEPLOY_NIX: apps/example-data/deploy.nix
+
+wait:example-data:
+  stage: deploy
+  extends:
+    - .push:wait
+    - .push:local-only-rules
+  needs: [deploy:example-data]
+  variables:
+    DEPLOY_NIX: apps/example-data/deploy.nix
+
+# app.postgres + app.objectStorage against the cluster's real DbInstance and
+# S3Instance. Review-only: a preview database and bucket are not
+# deletion-protected, and stop:example-data purges and removes both.
+review:example-data:
+  extends:
+    - .push:review
+    - .push:review-rules
+  variables:
+    DEPLOY_NIX: apps/example-data/deploy.nix
+  environment:
+    name: review/example-data/$CI_COMMIT_REF_SLUG
+    url: $PUSH_ENVIRONMENT_URL
+    on_stop: stop:example-data
+    auto_stop_in: 1 day
+
+wait:review:example-data:
+  extends:
+    - .push:review-wait
+    - .push:review-rules
+  needs: [review:example-data]
+  variables:
+    DEPLOY_NIX: apps/example-data/deploy.nix
+
+stop:example-data:
+  extends:
+    - .push:stop-review
+    - .push:review-rules
+  variables:
+    DEPLOY_NIX: apps/example-data/deploy.nix
+  environment:
+    name: review/example-data/$CI_COMMIT_REF_SLUG
+    action: stop
+
 review:example-static:
   extends:
     - .push:review

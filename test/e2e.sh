@@ -125,7 +125,9 @@ wait_for_ssh deploy
 wait_for_k3s
 wait_for_garage
 
-while IFS= read -r deploy_nix; do
+# Read the app list on fd 3: gitlab-ci-local and ssh drain stdin, which ran
+# only the first app.
+while IFS= read -r -u 3 deploy_nix; do
   export DEPLOY_NIX="$deploy_nix"
   resolve_app_from_deploy_nix "$DEPLOY_NIX"
   export APP_NAME
@@ -136,7 +138,7 @@ while IFS= read -r deploy_nix; do
   if [ "$SKIP_VERIFY" != "1" ]; then
     verify_deployment
   fi
-done < <(e2e_deploy_apps)
+done 3< <(e2e_deploy_apps)
 
 log "E2E test passed"
 

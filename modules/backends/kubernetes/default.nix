@@ -6,6 +6,7 @@ in {
   imports = [
     ./env.nix
     ./postgres.nix
+    ./object-storage.nix
     ./route.nix
     ./types
   ];
@@ -22,6 +23,13 @@ in {
           };
         };
     in {
+      kubernetes.customTypes.s3bucket = {
+        attrName = "s3buckets";
+        group = "s3.techtailors.net";
+        version = "v1";
+        kind = "S3Bucket";
+      };
+
       kubernetes.resources.services = lib.mkIf (app.type != "static") (
         lib.mapAttrs (name: component: {
           metadata.namespace = app.name;

@@ -39,6 +39,7 @@
         example = mkAppPackage { deployNix = ./apps/example/deploy.nix; };
         example-static = mkAppPackage { deployNix = ./apps/example-static/deploy.nix; };
         example-web = mkAppPackage { deployNix = ./apps/example-web/deploy.nix; };
+        example-data = mkAppPackage { deployNix = ./apps/example-data/deploy.nix; };
       };
 
       pkgs = nixpkgs.legacyPackages.${system};

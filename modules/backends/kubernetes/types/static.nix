@@ -31,12 +31,6 @@ in {
         // extra;
     in {
       kubernetes.customTypes = {
-        s3bucket = {
-          attrName = "s3buckets";
-          group = "s3.techtailors.net";
-          version = "v1";
-          kind = "S3Bucket";
-        };
         middleware = {
           attrName = "middlewares";
           group = "traefik.io";
