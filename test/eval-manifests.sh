@@ -59,6 +59,7 @@ assert_not_contains "demo has no LAN allowlist" "$MULTI" "traefik-lan-only"
 DATA="$(eval_objects "$ROOT/apps/example-data/deploy.nix")"
 assert_contains "data Database CR" "$DATA" '"kind":"Database"'
 assert_contains "data default DbInstance is the cluster's" "$DATA" '"instance":"postgresql"'
+assert_contains "data Database has required backup" "$DATA" '"backup":{"cron":"0 0 * * *","enable":false}'
 assert_contains "data DATABASE_URL template" "$DATA" '"name":"DATABASE_URL"'
 assert_contains "data db creds injected" "$DATA" '"secretRef":{"name":"example-data-db-creds"}'
 assert_contains "data private bucket" "$DATA" '"bucket":"example-data"'

@@ -25,11 +25,11 @@
     "s3-operator": {
       "flake": false,
       "locked": {
-        "lastModified": 1787472325,
-        "narHash": "sha256-eaa+sgKDzaxlj5e0jgqWvRzJusOIWAMUYyVYSTUvVfs=",
+        "lastModified": 1787691591,
+        "narHash": "sha256-0Lfl5jICXrHsIamvPmflKiXbvhaQEGAedJ4IIhKAPcs=",
         "ref": "refs/heads/main",
-        "rev": "a156c9b938aa34d3479cb2a88f3c38508ab3750f",
-        "revCount": 6,
+        "rev": "e2d628fef64993e126696665d25cc3cd8fb5fc2a",
+        "revCount": 7,
         "type": "git",
         "url": "https://gitlab.techtailors.net/home-server/s3-operator"
       },

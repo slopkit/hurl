@@ -27,6 +27,8 @@ in {
         metadata.namespace = app.name;
         spec = {
           deletionProtected = !app.preview;
+          # Required by the CRD (db-operator 2.28); backups run outside the operator.
+          backup = { enable = false; cron = "0 0 * * *"; };
           instance = app.postgres.instance;
           secretName = "${app.name}-db-creds";
           credentials.templates = [{

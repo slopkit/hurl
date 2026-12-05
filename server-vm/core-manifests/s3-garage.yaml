@@ -143,6 +143,9 @@ metadata:
   name: garage
   namespace: garage
 spec:
+  # Pinned so the host-side s3-operator can resolve garage.garage.svc via
+  # /etc/hosts (configuration.nix); the host does not use cluster DNS.
+  clusterIP: 10.43.200.10
   selector:
     app: garage
   ports:
