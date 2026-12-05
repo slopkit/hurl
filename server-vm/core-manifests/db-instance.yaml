@@ -5,7 +5,7 @@
 apiVersion: kinda.rocks/v1beta1
 kind: DbInstance
 metadata:
-  # Production cluster's instance name: the default app.postgres.instance.
+  # omega's instance name, for deploy.nix files that set it.
   name: postgresql
 spec:
   adminSecretRef:
@@ -21,7 +21,7 @@ spec:
 apiVersion: kinda.rocks/v1beta1
 kind: DbInstance
 metadata:
-  # Earlier Push default; kept for deploy.nix files that set it explicitly.
+  # agentix's instance name: the default app.postgres.instance.
   name: postgres-main
 spec:
   adminSecretRef:

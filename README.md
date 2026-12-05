@@ -51,7 +51,7 @@ dockerfile apps can ask for a database and a private bucket in `deploy.nix`:
   app = {
     name = "my-app";
     type = "dockerfile";
-    postgres.enable = true;        # db-operator Database on DbInstance `postgresql`
+    postgres.enable = true;        # db-operator Database on DbInstance `postgres-main`
     objectStorage.enable = true;   # s3-operator S3Bucket `my-app` on S3Instance `garage`
   };
 }

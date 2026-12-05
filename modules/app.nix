@@ -245,10 +245,11 @@ in {
 
       instance = mkOption {
         type = types.str;
-        default = "postgresql";
+        default = "postgres-main";
         description = ''
-          db-operator `DbInstance` to create the database on. `postgresql`
-          exists on the production cluster and on the Push server VM.
+          db-operator `DbInstance` to create the database on. `postgres-main`
+          is the instance on the cluster Push deploys to (agentix) and on the
+          Push server VM.
         '';
       };
 
