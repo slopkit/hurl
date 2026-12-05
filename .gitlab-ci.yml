@@ -19,6 +19,7 @@ stages:
   - check
   - deploy
   - release
+  - maintenance
 
 variables:
   DOCKER_REGISTRY: $CI_REGISTRY_IMAGE
