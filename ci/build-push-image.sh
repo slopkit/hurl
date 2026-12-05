@@ -33,7 +33,9 @@ import_image_to_vm() {
     "$CONTAINER_RUNTIME" save "$IMAGE" | ssh "${ssh_opts[@]}" "$target" "$remote_cmd"
   }
 
-  import_via "$VM_HOST" "sudo -n k3s ctr images import -"
+  # The server VM's NOPASSWD rule names k3s by its store path; sudo does not
+  # match it through the /run/current-system/sw/bin symlink, so resolve first.
+  import_via "$VM_HOST" 'sudo -n "$(readlink -f "$(command -v k3s)")" ctr images import -'
 }
 
 can_import_image_locally() {
