@@ -51,6 +51,11 @@ if [ "\$1" = get ] && [[ "\$2" == s3bucket.*-objects ]]; then
 fi
 if [ "\$1" = get ] && [ "\$2" = secret ]; then
   b64() { printf '%s' "\$1" | base64 -w0 2>/dev/null || printf '%s' "\$1" | base64; }
+  # app.objectStorage Secrets carry S3_BUCKET only; static ones carry BUCKET.
+  if [[ "\$3" == *-objects ]]; then
+    printf '%s\n' "{\"data\":{\"AWS_ACCESS_KEY_ID\":\"\$(b64 AKIA)\",\"AWS_SECRET_ACCESS_KEY\":\"\$(b64 secret)\",\"AWS_ENDPOINT_URL\":\"\$(b64 http://10.43.0.10:3900)\",\"S3_BUCKET\":\"\$(b64 objects-bucket)\"}}"
+    exit 0
+  fi
   printf '%s\n' "{\"data\":{\"AWS_ACCESS_KEY_ID\":\"\$(b64 AKIA)\",\"AWS_SECRET_ACCESS_KEY\":\"\$(b64 secret)\",\"AWS_ENDPOINT_URL\":\"\$(b64 http://10.43.0.10:3900)\",\"BUCKET\":\"\$(b64 preview-bucket)\"}}"
   exit 0
 fi
@@ -97,7 +102,16 @@ MOCK_OBJECT_STORAGE=1 PUSH_PREVIEW=1 PUSH_APP_NAME=example-data-rev-feature PUSH
   bash "$ROOT/ci/stop-preview.sh" || fail "preview objectStorage stop should succeed"
 grep -q 'get secret example-data-rev-feature-objects' "$WORKDIR/logs/kubectl" \
   || fail "preview objectStorage stop should read the objects Secret"
-grep -q 'purge' "$WORKDIR/logs/rclone" || fail "preview objectStorage stop should purge the bucket"
+grep -q 'delete dst:objects-bucket' "$WORKDIR/logs/rclone" || fail "preview objectStorage stop should purge the S3_BUCKET bucket"
 echo "ok: preview dockerfile stop purges the objectStorage bucket"
+
+# GitLab stop jobs get no dotenv from the review job: derive the name.
+: >"$WORKDIR/logs/kubectl"
+(cd "$ROOT" && PUSH_PREVIEW=1 PUSH_APP_NAME= PUSH_APP_TYPE= CI_COMMIT_REF_SLUG=feature \
+  DEPLOY_NIX=apps/example-data/deploy.nix bash "$ROOT/ci/stop-preview.sh") \
+  || fail "stop without PUSH_APP_NAME should derive it from DEPLOY_NIX"
+grep -q 'delete namespace example-data-rev-feature' "$WORKDIR/logs/kubectl" \
+  || fail "derived preview name should match deploy.sh's"
+echo "ok: stop-preview derives the preview name without the dotenv"
 
 echo "All preview tests passed."

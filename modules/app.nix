@@ -273,8 +273,8 @@ in {
           `S3_REGION`, plus the same values as `AWS_ENDPOINT_URL`,
           `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` for
           AWS SDKs. The endpoint is cluster-internal and needs path-style access.
-          Preview buckets are emptied and deleted with the preview; others are
-          deletion-protected.
+          Stopping a preview empties its bucket; the s3-operator leaves the empty
+          Garage bucket and key behind. Other buckets are deletion-protected.
         '';
       };
 
