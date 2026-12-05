@@ -56,6 +56,17 @@ assert_contains "frontend prefix" "$MULTI" '"path":"/"'
 assert_not_contains "demo has no SSO" "$MULTI" "authelia-authelia"
 assert_not_contains "demo has no LAN allowlist" "$MULTI" "traefik-lan-only"
 
+DATA="$(eval_objects "$ROOT/apps/example-data/deploy.nix")"
+assert_contains "data Database CR" "$DATA" '"kind":"Database"'
+assert_contains "data default DbInstance is the cluster's" "$DATA" '"instance":"postgresql"'
+assert_contains "data DATABASE_URL template" "$DATA" '"name":"DATABASE_URL"'
+assert_contains "data db creds injected" "$DATA" '"secretRef":{"name":"example-data-db-creds"}'
+assert_contains "data private bucket" "$DATA" '"bucket":"example-data"'
+assert_contains "data S3_ENDPOINT template" "$DATA" '"name":"S3_ENDPOINT"'
+assert_contains "data bucket creds injected" "$DATA" '"secretRef":{"name":"example-data-objects"}'
+assert_not_contains "data bucket is not a website" "$DATA" '"website":true'
+assert_not_contains "example has no db creds" "$EXAMPLE" 'db-creds'
+
 STATIC="$(eval_objects "$ROOT/apps/example-static/deploy.nix")"
 assert_contains "static S3Bucket" "$STATIC" '"kind":"S3Bucket"'
 assert_contains "static bucket uses garage" "$STATIC" '"instance":"garage"'

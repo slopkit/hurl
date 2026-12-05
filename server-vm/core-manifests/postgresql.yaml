@@ -1,21 +1,77 @@
+# Shared PostgreSQL for the server VM. db-operator DbInstances (db-instance.yaml)
+# create per-app databases on it with the admin credentials below.
 ---
-apiVersion: helm.cattle.io/v1
-kind: HelmChart
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: databases
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgresql-creds
+  namespace: databases
+type: Opaque
+stringData:
+  # db-operator reads `user` / `password` from a DbInstance adminSecretRef.
+  user: postgres
+  password: chang3m3n0w!
+---
+apiVersion: v1
+kind: Service
 metadata:
   name: postgresql
-  namespace: kube-system
+  namespace: databases
 spec:
-  repo: https://charts.bitnami.com/bitnami
-  chart: postgresql
-  version: 16.x
-  targetNamespace: databases
-  createNamespace: true
-  valuesContent: |-
-    auth:
-      postgresPassword: chang3m3n0w!
-      database: admin
-    primary:
-      persistence:
-        size: 10Gi
-    readReplicas:
-      replicaCount: 0
+  selector:
+    app: postgresql
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgresql
+  namespace: databases
+spec:
+  serviceName: postgresql
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgresql
+  template:
+    metadata:
+      labels:
+        app: postgresql
+    spec:
+      containers:
+        - name: postgresql
+          image: docker.io/library/postgres:17.6-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: { name: postgresql-creds, key: user }
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: postgresql-creds, key: password }
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres"]
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi

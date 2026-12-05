@@ -114,7 +114,8 @@ static_s3_try_direct() {
   access="$(static_s3_secret_field "$json" AWS_ACCESS_KEY_ID)" || return 1
   secret_key="$(static_s3_secret_field "$json" AWS_SECRET_ACCESS_KEY)" || return 1
   endpoint="$(static_s3_secret_field "$json" AWS_ENDPOINT_URL)" || return 1
-  bucket="$(static_s3_secret_field "$json" BUCKET)" || return 1
+  # Static website Secrets carry BUCKET; objectStorage Secrets carry S3_BUCKET.
+  bucket="$(static_s3_secret_field "$json" BUCKET || static_s3_secret_field "$json" S3_BUCKET)" || return 1
   region="$(static_s3_secret_field "$json" AWS_DEFAULT_REGION || true)"
   region="${region:-garage}"
   endpoint="$(static_s3_runner_endpoint "$endpoint")"

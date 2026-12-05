@@ -169,6 +169,24 @@ wait:example-web:
   variables:
     DEPLOY_NIX: apps/example-web/deploy.nix
 
+# app.postgres + app.objectStorage on the cluster's real DbInstance / S3Instance.
+deploy:example-data:
+  stage: deploy
+  extends:
+    - .push:deploy
+    - .push:production-rules
+  variables:
+    DEPLOY_NIX: apps/example-data/deploy.nix
+
+wait:example-data:
+  stage: deploy
+  extends:
+    - .push:wait
+    - .push:production-rules
+  needs: [deploy:example-data]
+  variables:
+    DEPLOY_NIX: apps/example-data/deploy.nix
+
 review:example:
   extends:
     - .push:review

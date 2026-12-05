@@ -31,6 +31,13 @@ if [ "$APP_TYPE" = "static" ]; then
   echo "--- Purging preview S3 bucket data ---"
   static_s3_purge_bucket "$APP_NAME" "${APP_NAME}-s3"
 fi
+if kubectl get "s3bucket.s3.techtailors.net/${APP_NAME}-objects" -n "$APP_NAME" >/dev/null 2>&1; then
+  # app.objectStorage: Garage keeps a non-empty bucket when the S3Bucket goes.
+  # shellcheck source=populate-static-s3.sh
+  . "$SCRIPT_DIR/populate-static-s3.sh"
+  echo "--- Purging preview object storage bucket ---"
+  static_s3_purge_bucket "$APP_NAME" "${APP_NAME}-objects"
+fi
 
 echo "--- Deleting preview resources for $APP_NAME ---"
 if [ "$APP_TYPE" = "static" ]; then

@@ -1,15 +1,35 @@
+# db-operator DbInstances on the VM's shared PostgreSQL (postgresql.yaml).
+# adminSecretRef keys are capitalised (db-operator NamespacedName) and the port
+# is an integer; lower-case keys are pruned by the CRD.
 ---
 apiVersion: kinda.rocks/v1beta1
 kind: DbInstance
 metadata:
-  name: postgres-main
+  # Production cluster's instance name: the default app.postgres.instance.
+  name: postgresql
 spec:
   adminSecretRef:
-    name: postgresql-creds
-    namespace: databases
+    Name: postgresql-creds
+    Namespace: databases
   engine: postgres
   generic:
     host: postgresql.databases.svc.cluster.local
-    port: "5432"
+    port: 5432
+  monitoring:
+    enabled: false
+---
+apiVersion: kinda.rocks/v1beta1
+kind: DbInstance
+metadata:
+  # Earlier Push default; kept for deploy.nix files that set it explicitly.
+  name: postgres-main
+spec:
+  adminSecretRef:
+    Name: postgresql-creds
+    Namespace: databases
+  engine: postgres
+  generic:
+    host: postgresql.databases.svc.cluster.local
+    port: 5432
   monitoring:
     enabled: false

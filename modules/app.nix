@@ -231,13 +231,65 @@ in {
       enable = mkOption {
         type = types.bool;
         default = false;
-        description = "Provision a PostgreSQL database";
+        description = ''
+          Provision a PostgreSQL database (db-operator `Database` CR) on
+          `postgres.instance`. dockerfile apps only.
+
+          Every component gets the Secret `<name>-db-creds` through envFrom:
+          `DATABASE_URL` (`postgres://user:pass@host:port/db?sslmode=disable`)
+          plus db-operator's `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`.
+          Pods start once the operator has created the database. Preview apps
+          drop the database when the preview stops; others are deletion-protected.
+        '';
+      };
+
+      instance = mkOption {
+        type = types.str;
+        default = "postgresql";
+        description = ''
+          db-operator `DbInstance` to create the database on. `postgresql`
+          exists on the production cluster and on the Push server VM.
+        '';
       };
 
       size = mkOption {
         type = types.str;
         default = "1Gi";
-        description = "Persistent volume size for PostgreSQL";
+        description = "Unused: the database lives on the shared instance's volume";
+      };
+    };
+
+    objectStorage = {
+      enable = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Provision a private S3 bucket (s3-operator `S3Bucket` CR, not a
+          website bucket) and an access key for it. dockerfile apps only.
+
+          Every component gets the Secret `<name>-objects` through envFrom:
+          `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`,
+          `S3_REGION`, plus the same values as `AWS_ENDPOINT_URL`,
+          `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` for
+          AWS SDKs. The endpoint is cluster-internal and needs path-style access.
+          Preview buckets are emptied and deleted with the preview; others are
+          deletion-protected.
+        '';
+      };
+
+      bucket = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = ''
+          Bucket name. Null uses app.name. Bucket names are global on the S3
+          instance (Garage), so pick a unique one when overriding.
+        '';
+      };
+
+      instance = mkOption {
+        type = types.str;
+        default = "garage";
+        description = "s3-operator `S3Instance` to create the bucket on";
       };
     };
 

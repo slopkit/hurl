@@ -50,6 +50,14 @@ in {
           secretRef.name = "${app.name}-env";
         }) ++ (lib.optional (componentEnv != { }) {
           secretRef.name = "${app.name}-${componentName}-env";
+        })
+        # Backing-service credentials go to every component. Written by
+        # db-operator / s3-operator, so a pod waits in CreateContainerConfigError
+        # until the operator has reconciled the Database / S3Bucket.
+        ++ (lib.optional app.postgres.enable {
+          secretRef.name = "${app.name}-db-creds";
+        }) ++ (lib.optional app.objectStorage.enable {
+          secretRef.name = "${app.name}-objects";
         });
 
       # A 1s budget (the API default when the field is omitted) reads a busy

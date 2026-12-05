@@ -10,6 +10,7 @@ resolve_ci_deploy_job() {
     apps/example/deploy.nix) printf '%s' "deploy:example" ;;
     apps/example-static/deploy.nix) printf '%s' "deploy:example-static" ;;
     apps/example-web/deploy.nix) printf '%s' "deploy:example-web" ;;
+    apps/example-data/deploy.nix) printf '%s' "deploy:example-data" ;;
     *) die "No gitlab-ci-local job for DEPLOY_NIX=${DEPLOY_NIX}" ;;
   esac
 }
@@ -19,6 +20,7 @@ resolve_ci_wait_job() {
     apps/example/deploy.nix) printf '%s' "wait:example" ;;
     apps/example-static/deploy.nix) printf '%s' "wait:example-static" ;;
     apps/example-web/deploy.nix) printf '%s' "wait:example-web" ;;
+    apps/example-data/deploy.nix) printf '%s' "wait:example-data" ;;
     *) die "No gitlab-ci-local wait job for DEPLOY_NIX=${DEPLOY_NIX}" ;;
   esac
 }

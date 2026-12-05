@@ -10,6 +10,9 @@
   virtualisation = {
     memorySize = 4096;
     cores = 2;
+    # MiB, sparse. The qemu-vm default (1 GiB) fills up with k3s images and
+    # taints the node with disk-pressure before Garage or Postgres schedule.
+    diskSize = 20480;
     graphics = false;
     forwardPorts = [
       { from = "host"; host.port = 2222; guest.port = 22; }
