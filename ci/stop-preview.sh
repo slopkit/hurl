@@ -61,6 +61,13 @@ if kubectl get "s3bucket.s3.techtailors.net/${APP_NAME}-objects" -n "$APP_NAME" 
   static_s3_purge_bucket "$APP_NAME" "${APP_NAME}-objects"
 fi
 
+if ! kubectl get namespace "$APP_NAME" >/dev/null 2>&1; then
+  # Either the preview never deployed, or this job derived a different name
+  # than the deploy did (the bug that left static previews running).
+  echo "WARNING: namespace $APP_NAME does not exist; nothing to stop under that name" >&2
+  kubectl get namespaces -o name | sed -n "s|^namespace/\(${APP_NAME%%-rev-*}-rev-.*\)|  existing preview: \1|p" >&2 || true
+fi
+
 echo "--- Deleting preview resources for $APP_NAME ---"
 if [ "$APP_TYPE" = "static" ]; then
   kubectl delete "s3bucket.s3.techtailors.net/${APP_NAME}" -n "$APP_NAME" --ignore-not-found=true
