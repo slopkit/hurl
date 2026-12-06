@@ -1,10 +1,9 @@
-{ config, pkgs, lib, sshPublicKey ? "", s3-operator-src, ... }:
+{ config, pkgs, lib, sshPublicKey ? "", s3-operator, ... }:
 
 let
   token  = "CHANGE_ME_CLUSTER_TOKEN";
 
   coreManifests = ./core-manifests;
-  s3-operator = pkgs.callPackage ./s3-operator.nix { src = s3-operator-src; };
 in {
   imports = [
     ./deployed-apps-welcome.nix

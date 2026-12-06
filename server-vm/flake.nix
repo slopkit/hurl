@@ -4,8 +4,8 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
     s3-operator = {
-      url = "git+https://gitlab.techtailors.net/home-server/s3-operator";
-      flake = false;
+      url = "git+https://gitlab.techtailors.net/slopkit/s3-operator";
+      inputs.nixpkgs.follows = "nixpkgs";
     };
   };
 
@@ -17,7 +17,7 @@
         inherit system;
         specialArgs = {
           sshPublicKey = builtins.getEnv "PUSH_SSH_PUBLIC_KEY";
-          s3-operator-src = s3-operator;
+          s3-operator = s3-operator.packages.${system}.s3-operator;
         };
         modules = [
           ./configuration.nix

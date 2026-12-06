@@ -6,45 +6,88 @@ spec:
   group: s3.techtailors.net
   names:
     kind: S3Instance
-    listKind: S3InstanceList
     plural: s3instances
-    singular: s3instance
     shortNames:
-      - s3i
+    - s3i
+    singular: s3instance
   scope: Namespaced
   versions:
-    - name: v1
-      served: true
-      storage: true
-      schema:
-        openAPIV3Schema:
-          type: object
-          properties:
-            spec:
-              type: object
-              required:
-                - adminEndpoint
-                - s3Endpoint
-                - region
-                - adminTokenSecretRef
-              properties:
-                adminEndpoint:
-                  type: string
-                s3Endpoint:
-                  type: string
-                region:
-                  type: string
-                pathStyle:
-                  type: boolean
-                adminTokenSecretRef:
-                  type: object
-                  required:
-                    - name
-                    - key
-                  properties:
-                    name:
+  - name: v1
+    schema:
+      openAPIV3Schema:
+        description: Auto-generated derived type for S3InstanceSpec via `CustomResource`
+        properties:
+          spec:
+            description: A Garage cluster reached through its admin API.
+            properties:
+              adminEndpoint:
+                description: Garage admin API base URL, for example `http://garage.garage.svc:3903`.
+                type: string
+              adminTokenSecretRef:
+                description: Secret holding the Garage admin token.
+                properties:
+                  key:
+                    type: string
+                  name:
+                    type: string
+                  namespace:
+                    description: Defaults to the S3Instance namespace.
+                    nullable: true
+                    type: string
+                required:
+                - key
+                - name
+                type: object
+              orphanCleanup:
+                description: |-
+                  Periodically delete empty Garage buckets, and keys without buckets, that
+                  no S3Bucket references any more. Off unless set.
+                nullable: true
+                properties:
+                  dryRun:
+                    description: Log what would be deleted without deleting it.
+                    nullable: true
+                    type: boolean
+                  intervalSeconds:
+                    description: Seconds between sweeps (minimum 10). Default 3600.
+                    format: uint64
+                    minimum: 0.0
+                    nullable: true
+                    type: integer
+                  minAgeSeconds:
+                    description: Only resources created at least this many seconds ago are deleted. Default 3600.
+                    format: uint64
+                    minimum: 0.0
+                    nullable: true
+                    type: integer
+                  patterns:
+                    description: |-
+                      Glob patterns (`*-rev-*`) a bucket global alias or key name must match
+                      before it is considered. Nothing outside these patterns is ever deleted.
+                    items:
                       type: string
-                    key:
-                      type: string
-                    namespace:
-                      type: string
+                    type: array
+                required:
+                - patterns
+                type: object
+              pathStyle:
+                nullable: true
+                type: boolean
+              region:
+                description: Region written into credential Secrets (`{{ .Region }}`).
+                type: string
+              s3Endpoint:
+                description: S3 endpoint written into credential Secrets (`{{ .Endpoint }}`).
+                type: string
+            required:
+            - adminEndpoint
+            - adminTokenSecretRef
+            - region
+            - s3Endpoint
+            type: object
+        required:
+        - spec
+        title: S3Instance
+        type: object
+    served: true
+    storage: true
