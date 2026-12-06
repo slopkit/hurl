@@ -45,11 +45,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796536177,
-        "narHash": "sha256-DROO2ZBRDzU1Xm4fruYAMpD7QGmlD1wSZo+Eq+T4xM8=",
+        "lastModified": 1796537747,
+        "narHash": "sha256-0hME+412qNsupxn6TsDYSOOvMbiTf/HbfjjqPXZfMv0=",
         "ref": "refs/heads/main",
-        "rev": "48513002cefe1444311dc9aa4d3355b0b449b4da",
-        "revCount": 9,
+        "rev": "31e0229d5391d896981c0386759447d3be77da39",
+        "revCount": 10,
         "type": "git",
         "url": "https://gitlab.techtailors.net/slopkit/s3-operator"
       },
