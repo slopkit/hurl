@@ -40,7 +40,7 @@ Deployment that is already `Available` at its current generation as success, so
 a stale "progress deadline exceeded" verdict from an earlier rollout does not
 fail the job. Set `PUSH_ROLLOUT_TIMEOUT` (default `180s`) to change the timeout.
 
-Production deploys run on the default branch. Merge requests get a preview at `<app>-rev-<slug>.<rootDomain>`. Stopping the GitLab environment empties preview S3 buckets (static sites and `objectStorage`), then deletes the preview resources, which drops a preview's database. The s3-operator leaves the empty Garage bucket and its key. Production buckets and databases stay deletion-protected.
+Production deploys run on the default branch. Merge requests get a preview at `<app>-rev-<slug>.<rootDomain>`. Stopping the GitLab environment empties preview S3 buckets (static sites and `objectStorage`), then deletes the preview resources, which drops a preview's database. The s3-operator then deletes the empty Garage bucket and its key. Production buckets and databases stay deletion-protected.
 
 ### Postgres and object storage
 

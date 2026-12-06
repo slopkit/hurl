@@ -6,69 +6,111 @@ spec:
   group: s3.techtailors.net
   names:
     kind: S3Bucket
-    listKind: S3BucketList
     plural: s3buckets
-    singular: s3bucket
     shortNames:
-      - s3b
+    - s3b
+    singular: s3bucket
   scope: Namespaced
   versions:
-    - name: v1
-      served: true
-      storage: true
-      subresources:
-        status: {}
-      schema:
-        openAPIV3Schema:
-          type: object
-          properties:
-            spec:
-              type: object
-              required:
-                - instance
-                - secretName
-              properties:
-                instance:
-                  type: string
-                bucket:
-                  type: string
-                secretName:
-                  type: string
-                deletionProtected:
-                  type: boolean
-                website:
-                  type: boolean
-                permissions:
-                  type: object
+  - additionalPrinterColumns:
+    - jsonPath: .status.bucket
+      name: Bucket
+      type: string
+    - jsonPath: .status.ready
+      name: Ready
+      type: boolean
+    - jsonPath: .status.message
+      name: Message
+      priority: 1
+      type: string
+    name: v1
+    schema:
+      openAPIV3Schema:
+        description: Auto-generated derived type for S3BucketSpec via `CustomResource`
+        properties:
+          spec:
+            description: A Garage bucket plus an access key, published as a Secret.
+            properties:
+              bucket:
+                description: Garage global alias. Defaults to the object name.
+                nullable: true
+                type: string
+              credentialTemplates:
+                items:
                   properties:
-                    read:
+                    name:
+                      type: string
+                    secret:
+                      nullable: true
                       type: boolean
-                    write:
-                      type: boolean
-                    owner:
-                      type: boolean
-                credentialTemplates:
-                  type: array
-                  items:
-                    type: object
-                    required:
-                      - name
-                      - template
-                    properties:
-                      name:
-                        type: string
-                      template:
-                        type: string
-                      secret:
-                        type: boolean
-            status:
-              type: object
-              properties:
-                bucketId:
-                  type: string
-                accessKeyId:
-                  type: string
-                ready:
-                  type: boolean
-                message:
-                  type: string
+                    template:
+                      description: |-
+                        `{{ .Endpoint }}`, `{{ .Bucket }}`, `{{ .AccessKeyId }}`,
+                        `{{ .SecretAccessKey }}`, `{{ .Region }}`.
+                      type: string
+                  required:
+                  - name
+                  - template
+                  type: object
+                nullable: true
+                type: array
+              deletionProtected:
+                description: |-
+                  Default true: deleting the S3Bucket leaves the Garage bucket and key.
+                  When false, the operator deletes the (empty) bucket and, once no other
+                  S3Bucket uses it, the key.
+                nullable: true
+                type: boolean
+              instance:
+                description: Name of the S3Instance (looked up in every namespace, `garage` preferred).
+                type: string
+              permissions:
+                nullable: true
+                properties:
+                  owner:
+                    default: false
+                    type: boolean
+                  read:
+                    default: false
+                    type: boolean
+                  write:
+                    default: false
+                    type: boolean
+                type: object
+              secretName:
+                description: Secret to write. Buckets sharing a secretName share one Garage key.
+                type: string
+              website:
+                nullable: true
+                type: boolean
+            required:
+            - instance
+            - secretName
+            type: object
+          status:
+            nullable: true
+            properties:
+              accessKeyId:
+                nullable: true
+                type: string
+              bucket:
+                nullable: true
+                type: string
+              bucketId:
+                nullable: true
+                type: string
+              message:
+                nullable: true
+                type: string
+              ready:
+                default: false
+                type: boolean
+            type: object
+        required:
+        - spec
+        title: S3Bucket
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

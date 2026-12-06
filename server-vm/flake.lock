@@ -1,5 +1,20 @@
 {
   "nodes": {
+    "crane": {
+      "locked": {
+        "lastModified": 1796168165,
+        "narHash": "sha256-YWX0RjFUUEPLpV0YAtHc9YNWkcR8Y7RDJ97E5Dmo5gE=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "5b11710bb76ad7a97764dc630775a89d34d8c019",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1783703440,
@@ -23,19 +38,24 @@
       }
     },
     "s3-operator": {
-      "flake": false,
+      "inputs": {
+        "crane": "crane",
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
       "locked": {
-        "lastModified": 1787691591,
-        "narHash": "sha256-0Lfl5jICXrHsIamvPmflKiXbvhaQEGAedJ4IIhKAPcs=",
+        "lastModified": 1796537747,
+        "narHash": "sha256-0hME+412qNsupxn6TsDYSOOvMbiTf/HbfjjqPXZfMv0=",
         "ref": "refs/heads/main",
-        "rev": "e2d628fef64993e126696665d25cc3cd8fb5fc2a",
-        "revCount": 7,
+        "rev": "31e0229d5391d896981c0386759447d3be77da39",
+        "revCount": 10,
         "type": "git",
-        "url": "https://gitlab.techtailors.net/home-server/s3-operator"
+        "url": "https://gitlab.techtailors.net/slopkit/s3-operator"
       },
       "original": {
         "type": "git",
-        "url": "https://gitlab.techtailors.net/home-server/s3-operator"
+        "url": "https://gitlab.techtailors.net/slopkit/s3-operator"
       }
     }
   },
