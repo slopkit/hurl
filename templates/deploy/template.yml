@@ -221,6 +221,9 @@ wait:
   variables:
     PUSH_PREVIEW: "1"
     DEPLOY_NIX: $[[ inputs.deploy_nix ]]
+    # stop-preview.sh derives the preview name like deploy.sh: a static app's
+    # name is shortened to fit the root domain, so it needs the same domain.
+    PUSH_ROOT_DOMAIN: $[[ inputs.push_root_domain ]]
     PUSH_PROJECT_PATH: $[[ inputs.push_project_path ]]
     PUSH_REF: $[[ component.reference ]]
     PUSH_SHA: $[[ component.sha ]]

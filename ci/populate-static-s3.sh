@@ -174,9 +174,9 @@ static_s3_purge_bucket() {
   export RCLONE_CONFIG_DST_REGION="$region"
   export RCLONE_CONFIG_DST_FORCE_PATH_STYLE=true
   # Objects only: the app's key may not DeleteBucket (Garage answers 403, and
-  # the error aborted the stop before the CRs were deleted). The s3-operator
-  # does not delete Garage buckets or keys either, so an empty bucket and its
-  # key stay in Garage after a preview stops.
+  # the error aborted the stop before the CRs were deleted). Once the bucket is
+  # empty, deleting the preview's S3Bucket lets the s3-operator remove the
+  # Garage bucket and its key.
   static_s3_rclone delete "dst:${bucket}" --s3-endpoint "$endpoint"
 }
 
