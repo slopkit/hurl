@@ -11,6 +11,7 @@ tests=(
   test/preview.sh
   test/wait-rollout.sh
   test/populate-static-s3.sh
+  test/static-build.sh
   test/apply-manifests.sh
   test/push-clone.sh
 )

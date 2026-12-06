@@ -58,6 +58,9 @@ let
       components = evaluated.components or { };
       dockerfile = (evaluated.build or { }).dockerfile or "Dockerfile";
       staticPaths = evaluated.staticPaths or [ ];
+      staticRoot = evaluated.staticRoot or "";
+      buildCommand = (evaluated.build or { }).command or "";
+      buildPackages = (evaluated.build or { }).packages or [ "bun" ];
     };
 in {
   inherit listVariableRefs callDeploy listDeployApp;

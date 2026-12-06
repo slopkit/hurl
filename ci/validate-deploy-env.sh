@@ -21,6 +21,9 @@ validate_deploy_env() {
   COMPONENTS_JSON="$(jq -c '.components' <<<"$app_json")"
   DOCKERFILE="$(jq -r '.dockerfile' <<<"$app_json")"
   STATIC_PATHS_JSON="$(jq -c '.staticPaths' <<<"$app_json")"
+  STATIC_ROOT="$(jq -r '.staticRoot' <<<"$app_json")"
+  BUILD_COMMAND="$(jq -r '.buildCommand' <<<"$app_json")"
+  BUILD_PACKAGES_JSON="$(jq -c '.buildPackages' <<<"$app_json")"
   env_json="$(jq -c '.env' <<<"$app_json")"
 
   if [ -z "$APP_NAME" ] || [ "$APP_NAME" = "null" ]; then
@@ -46,11 +49,27 @@ validate_deploy_env() {
     exit 1
   fi
 
+  if [ -n "$STATIC_ROOT" ]; then
+    if [ "$APP_TYPE" != "static" ]; then
+      echo "ERROR: app.staticRoot needs type = \"static\" (got $APP_TYPE)" >&2
+      exit 1
+    fi
+    if [ "$(jq 'length' <<<"$STATIC_PATHS_JSON")" -gt 0 ]; then
+      echo "ERROR: set app.staticRoot or app.staticPaths, not both" >&2
+      exit 1
+    fi
+  fi
+  if [ -n "$BUILD_COMMAND" ] && [ "$APP_TYPE" != "static" ]; then
+    echo "ERROR: app.build.command needs type = \"static\" (got $APP_TYPE)" >&2
+    exit 1
+  fi
+
   local count
   count="$(jq 'length' <<<"$env_json")"
   if [ "$count" -gt 0 ]; then
     echo "--- Environment: ${count} variable(s) ---"
   fi
 
-  export DEPLOY_NIX_ABS PUSH_FLAKE APP_NAME APP_TYPE COMPONENTS_JSON DOCKERFILE STATIC_PATHS_JSON
+  export DEPLOY_NIX_ABS PUSH_FLAKE APP_NAME APP_TYPE COMPONENTS_JSON DOCKERFILE STATIC_PATHS_JSON \
+    STATIC_ROOT BUILD_COMMAND BUILD_PACKAGES_JSON
 }
