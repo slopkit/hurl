@@ -308,12 +308,32 @@ in {
         default = "";
         description = "Full container image reference. Auto-generated if empty";
       };
+
+      command = mkOption {
+        type = types.str;
+        default = "";
+        example = "bun install --frozen-lockfile && bun run build";
+        description = "static: shell command run in the deploy.nix directory before upload, e.g. a site generator. Empty skips the build";
+      };
+
+      packages = mkOption {
+        type = types.listOf types.str;
+        default = [ "bun" ];
+        description = "static: nixpkgs attribute names on PATH while `build.command` runs";
+      };
     };
 
     staticPaths = mkOption {
       type = types.listOf types.str;
       default = [ ];
       description = "Relative paths under the deploy.nix directory uploaded to S3 (static) or copied onto a PVC (static-nginx) at apply time";
+    };
+
+    staticRoot = mkOption {
+      type = types.str;
+      default = "";
+      example = "dist";
+      description = "static: directory under deploy.nix, usually `build.command`'s output, whose whole tree is uploaded as the site root. Replaces `staticPaths`";
     };
 
     contentRevision = mkOption {

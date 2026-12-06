@@ -42,6 +42,27 @@ fail the job. Set `PUSH_ROLLOUT_TIMEOUT` (default `180s`) to change the timeout.
 
 Production deploys run on the default branch. Merge requests get a preview at `<app>-rev-<slug>.<rootDomain>`. Stopping the GitLab environment empties preview S3 buckets (static sites and `objectStorage`), then deletes the preview resources, which drops a preview's database. The s3-operator then deletes the empty Garage bucket and its key. Production buckets and databases stay deletion-protected.
 
+### Built static sites
+
+A static app can build itself before upload. `build.command` runs in the
+`deploy.nix` directory with `build.packages` (nixpkgs attribute names, default
+`[ "bun" ]`) on `PATH`; `staticRoot` uploads that directory's whole tree,
+dotfiles such as `.well-known/` included, in place of `staticPaths`:
+
+```nix
+{
+  app = {
+    name = "my-site";
+    type = "static";
+    build.command = "bun install --frozen-lockfile && bun run build";
+    staticRoot = "dist";
+  };
+}
+```
+
+A failing build fails the deploy before anything is uploaded. `staticRoot` is
+for `type = "static"` only, and cannot be combined with `staticPaths`.
+
 ### Postgres and object storage
 
 dockerfile apps can ask for a database and a private bucket in `deploy.nix`:
