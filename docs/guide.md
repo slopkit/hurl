@@ -1,0 +1,102 @@
+# Hurl guide
+
+Nix + Kubenix + k3s deployment scaffold for small web apps. Apps declare a `deploy.nix` contract; CI builds container images or uploads static files to S3 and applies Kubernetes manifests to a k3s cluster.
+
+## Components
+
+This project publishes reusable GitLab CI/CD components from the [CI/CD catalog](https://gitlab.techtailors.net/explore/catalog).
+
+### deploy
+
+Deploy an app to k3s using the omega shell runner (`tags: [nix, k8s]`). The consuming project must provide `deploy.nix`. A `flake.nix` is not required.
+
+```yaml
+include:
+  - component: $CI_SERVER_FQDN/slopkit/push/deploy@main
+    inputs:
+      deploy_nix: deploy.nix
+      push_root_domain: example.com
+      environment_url: https://example.com
+```
+
+The component creates `deploy`, `wait`, `deploy_review`, `wait_review` and
+`stop_review`. A project adds a job of the same name only for what is genuinely
+its own; GitLab merges it over the component's definition, so the script,
+variables, tags and rules stay:
+
+```yaml
+deploy:
+  needs: [test, build]
+```
+
+Production deploys run on the default branch and are excluded from scheduled
+pipelines. A project that does want a scheduled deploy overrides `deploy`'s
+`rules`. Deploy and wait jobs are `interruptible: false`, so a newer pipeline
+cannot cancel a rollout halfway.
+
+After apply, `wait` blocks until the rollout finishes (`kubectl rollout status`,
+or S3Bucket ready for static apps). It needs `deploy` optionally, and treats a
+Deployment that is already `Available` at its current generation as success, so
+a stale "progress deadline exceeded" verdict from an earlier rollout does not
+fail the job. Set `PUSH_ROLLOUT_TIMEOUT` (default `180s`) to change the timeout.
+
+Production deploys run on the default branch. Merge requests get a preview at `<app>-rev-<slug>.<rootDomain>`. Stopping the GitLab environment empties preview S3 buckets (static sites and `objectStorage`), then deletes the preview resources, which drops a preview's database. The s3-operator then deletes the empty Garage bucket and its key. Production buckets and databases stay deletion-protected.
+
+### Built static sites
+
+A static app can build itself before upload. `build.command` runs in the
+`deploy.nix` directory with `build.packages` (nixpkgs attribute names, default
+`[ "bun" ]`) on `PATH`; `staticRoot` uploads that directory's whole tree,
+dotfiles such as `.well-known/` included, in place of `staticPaths`:
+
+```nix
+{
+  app = {
+    name = "my-site";
+    type = "static";
+    build.command = "bun install --frozen-lockfile && bun run build";
+    staticRoot = "dist";
+  };
+}
+```
+
+A failing build fails the deploy before anything is uploaded. `staticRoot` is
+for `type = "static"` only, and cannot be combined with `staticPaths`.
+
+### Postgres and object storage
+
+dockerfile apps can ask for a database and a private bucket in `deploy.nix`:
+
+```nix
+{
+  app = {
+    name = "my-app";
+    type = "dockerfile";
+    postgres.enable = true;        # db-operator Database on DbInstance `postgres-main`
+    objectStorage.enable = true;   # s3-operator S3Bucket `my-app` on S3Instance `garage`
+  };
+}
+```
+
+Every component gets `DATABASE_URL` (plus `POSTGRES_DB`, `POSTGRES_USER`,
+`POSTGRES_PASSWORD`) and `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`,
+`S3_SECRET_ACCESS_KEY`, `S3_REGION` (plus the `AWS_*` equivalents) through
+envFrom. Pods start once the operators have written the Secrets. Override
+`postgres.instance`, `objectStorage.instance` or `objectStorage.bucket` when
+the cluster names differ. `apps/example-data` reads and writes both.
+
+Deploy target (pick one in the consuming project):
+
+- **Host k3s**: readable kubeconfig on the runner (default on omega)
+- **SSH**: `DEPLOY_HOST` + `DEPLOY_SSH_PRIVATE_KEY` / `DEPLOY_SSH_KEY`
+- **Explicit**: `KUBECONFIG` or `DEPLOY_KUBECONFIG` CI variable
+
+See the [deploy component page](https://gitlab.techtailors.net/explore/catalog/slopkit/push) for all inputs.
+
+## Local development
+
+Requires [devenv](https://devenv.sh/) (`direnv allow`). Run end-to-end tests with `./test/e2e.sh`.
+
+## Contribute
+
+Merge requests welcome on [slopkit/push](https://gitlab.techtailors.net/slopkit/push).
