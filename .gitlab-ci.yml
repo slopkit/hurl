@@ -6,6 +6,10 @@ include:
     inputs:
       push_root_domain: techtailors.net
       push_project_path: slopkit/push
+      # The component's default jobs target a root deploy.nix; this repo
+      # deploys the named examples below instead.
+      production: false
+      review: false
 
   - project: "slopkit/agency"
     ref: "main"
@@ -21,18 +25,24 @@ stages:
   - release
   - maintenance
 
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    # A branch with an open merge request already gets the MR pipeline.
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+default:
+  interruptible: true
+  retry:
+    max: 2
+    when: [runner_system_failure, scheduler_failure]
+
 variables:
   DOCKER_REGISTRY: $CI_REGISTRY_IMAGE
   PUSH_ROOT_DOMAIN: techtailors.net
-
-.push:production-rules:
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "web"
-    - if: $CI_COMMIT_BRANCH == "main"
-
-.push:review-rules:
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
 .push:vm-image-rules:
   rules:
@@ -44,28 +54,6 @@ variables:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_PIPELINE_SOURCE == "web"
-
-# The component's default jobs target a root deploy.nix; this repo deploys the
-# named examples below instead.
-deploy:
-  rules:
-    - when: never
-
-wait:
-  rules:
-    - when: never
-
-deploy_review:
-  rules:
-    - when: never
-
-wait_review:
-  rules:
-    - when: never
-
-stop_review:
-  rules:
-    - when: never
 
 check:unit:
   stage: check
@@ -87,22 +75,9 @@ build-server-vm-image:
         - ci/push-server-vm-image.sh
     - if: $CI_PIPELINE_SOURCE == "web"
   script:
-    - |
-      # Skip VM build if image for this tag already exists (set FORCE_VM_BUILD=1 to force)
-      if [ -z "${FORCE_VM_BUILD:-}" ] && [ -n "${CI_API_V4_URL:-}" ] && [ -n "${CI_PROJECT_ID:-}" ] && [ -n "${CI_JOB_TOKEN:-}" ]; then
-        _vm_tag="latest"
-        if [ "${CI_COMMIT_BRANCH:-}" != "${CI_DEFAULT_BRANCH:-main}" ]; then
-          _vm_tag="${CI_COMMIT_SHORT_SHA:-latest}"
-        fi
-        if curl --silent --fail --head --header "JOB-TOKEN: ${CI_JOB_TOKEN}" "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/server-vm/${_vm_tag}/server-vm.qcow2" >/dev/null 2>&1; then
-          echo "Server VM image ${_vm_tag} already exists, skipping build (set FORCE_VM_BUILD=1 to force)"
-          exit 0
-        fi
-        if curl --silent --fail --header "JOB-TOKEN: ${CI_JOB_TOKEN}" "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages?package_name=server-vm&package_version=${_vm_tag}" 2>&1 | grep -q "\"version\":\"${_vm_tag}\""; then
-          echo "Server VM package ${_vm_tag} already exists, skipping build"
-          exit 0
-        fi
-      fi
+    # Skips the build when this tag's image is already in the package
+    # registry (FORCE_VM_BUILD=1 builds anyway).
+    - if bash ci/server-vm-image-exists.sh; then exit 0; fi
     - |
       if [ -n "${PUSH_SSH_PUBLIC_KEY:-}" ]; then
         export PUSH_SSH_PUBLIC_KEY

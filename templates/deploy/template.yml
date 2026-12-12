@@ -32,12 +32,28 @@ spec:
     environment_url:
       default: ''
       description: Public URL shown for the production environment (empty for none)
+    production:
+      default: true
+      type: boolean
+      description: >-
+        Run the concrete `deploy` and `wait` jobs. false keeps only the hidden
+        templates, for a project that defines its own production jobs
+    review:
+      default: true
+      type: boolean
+      description: >-
+        Run the concrete `deploy_review`, `wait_review` and `stop_review` jobs.
+        false for a project without merge request previews
 ---
 .push:shell:
   tags: [nix]
 
 .push:ci-before:
   extends: .push:shell
+  # This script fetches Push's ci/ scripts, so it cannot live in one of them:
+  # it prefers a vendored ci/gitlab-ci-before.sh, then a Push tree named by
+  # PUSH_FLAKE/PUSH_CLONE_DIR/PUSH_CLONE_URL, then prefetches this component's
+  # commit into the Nix store.
   before_script:
     - |
       if [ -f ci/gitlab-ci-before.sh ]; then
@@ -101,22 +117,27 @@ spec:
 .push:setup:
   extends: .push:ci-before
 
-.push:deploy:
+# Shared by every Push job that talks to the cluster.
+.push:cluster:
   extends: .push:setup
   tags: [nix, k8s]
   stage: $[[ inputs.stage ]]
   # A deploy must never be cancelled halfway by a newer pipeline. This holds
   # even when the project sets `default: interruptible: true`.
   interruptible: false
-  # A dropped runner or a stuck connection is worth a second attempt; a script
+  # A dropped runner or a GitLab hiccup is worth a second attempt; a script
   # failure is the deploy's own verdict and stays red.
   retry:
     max: 2
     when:
       - runner_system_failure
-      - stuck_or_timeout_failure
+      - scheduler_failure
+      - api_failure
+  timeout: 1h
   variables:
     DEPLOY_NIX: $[[ inputs.deploy_nix ]]
+    # stop-preview.sh derives the preview name like deploy.sh: a static app's
+    # name is shortened to fit the root domain, so every job needs the domain.
     PUSH_ROOT_DOMAIN: $[[ inputs.push_root_domain ]]
     PUSH_PROJECT_PATH: $[[ inputs.push_project_path ]]
     PUSH_REF: $[[ component.reference ]]
@@ -125,13 +146,8 @@ spec:
     CONTAINER_RUNTIME: $[[ inputs.container_runtime ]]
     CONTAINER_PLATFORM: $[[ inputs.container_platform ]]
     DOCKER_REGISTRY: $CI_REGISTRY_IMAGE
-  script:
-    - |
-      if [ -f ./ci/run-deploy.sh ]; then
-        bash ./ci/run-deploy.sh
-      else
-        bash "${PUSH_CLONE_DIR:-.push}/ci/run-deploy.sh"
-      fi
+
+.push:production-rules:
   rules:
     # A schedule is a maintenance run, not a release. A project that does want
     # a scheduled deploy overrides this rule.
@@ -140,63 +156,30 @@ spec:
     - if: $CI_PIPELINE_SOURCE == "web"
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
-.push:wait:
-  extends: .push:setup
-  tags: [nix, k8s]
-  stage: $[[ inputs.stage ]]
-  interruptible: false
-  retry:
-    max: 2
-    when:
-      - runner_system_failure
-      - stuck_or_timeout_failure
-  variables:
-    DEPLOY_NIX: $[[ inputs.deploy_nix ]]
-    PUSH_ROOT_DOMAIN: $[[ inputs.push_root_domain ]]
-    PUSH_PROJECT_PATH: $[[ inputs.push_project_path ]]
-    PUSH_REF: $[[ component.reference ]]
-    PUSH_SHA: $[[ component.sha ]]
-    PUSH_CLONE_DIR: $[[ inputs.push_clone_dir ]]
-    CONTAINER_RUNTIME: $[[ inputs.container_runtime ]]
-    CONTAINER_PLATFORM: $[[ inputs.container_platform ]]
-    DOCKER_REGISTRY: $CI_REGISTRY_IMAGE
-  script:
-    - |
-      if [ -f ./ci/run-wait.sh ]; then
-        bash ./ci/run-wait.sh
-      else
-        bash "${PUSH_CLONE_DIR:-.push}/ci/run-wait.sh"
-      fi
+.push:review-rules:
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-      when: never
-    - if: $CI_PIPELINE_SOURCE == "web"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
-# The production jobs are part of the component. A project that needs `needs`,
-# a guard, a resource group or a path gate declares a job of the same name and
-# GitLab merges it over this one, so it keeps the script, variables and tags.
-deploy:
-  extends: .push:deploy
-  environment:
-    name: $[[ inputs.environment_name ]]
-    url: $[[ inputs.environment_url ]]
+.push:deploy:
+  extends:
+    - .push:cluster
+    - .push:production-rules
+  # A vendored ci/ (Push itself) wins over the fetched Push tree.
+  script:
+    - bash "$(test -f ci/run-deploy.sh && echo ci || echo "${PUSH_CLONE_DIR:-.push}/ci")/run-deploy.sh"
 
-wait:
-  extends: .push:wait
-  # Optional so a path-gated or docs-only deploy does not make `wait`
-  # unschedulable. The wait script treats an already-Available deployment as
-  # success, so it is safe to run when nothing was applied.
-  needs:
-    - job: deploy
-      optional: true
+.push:wait:
+  extends:
+    - .push:cluster
+    - .push:production-rules
+  script:
+    - bash "$(test -f ci/run-wait.sh && echo ci || echo "${PUSH_CLONE_DIR:-.push}/ci")/run-wait.sh"
 
 .push:review-wait:
   extends: .push:wait
   variables:
     PUSH_PREVIEW: "1"
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  rules: !reference [.push:review-rules, rules]
 
 .push:review:
   extends: .push:deploy
@@ -210,49 +193,77 @@ wait:
   artifacts:
     reports:
       dotenv: push-environment.env
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  rules: !reference [.push:review-rules, rules]
 
 .push:stop-review:
-  extends: .push:setup
-  tags: [nix, k8s]
-  stage: $[[ inputs.stage ]]
-  interruptible: false
+  extends: .push:cluster
   variables:
     PUSH_PREVIEW: "1"
-    DEPLOY_NIX: $[[ inputs.deploy_nix ]]
-    # stop-preview.sh derives the preview name like deploy.sh: a static app's
-    # name is shortened to fit the root domain, so it needs the same domain.
-    PUSH_ROOT_DOMAIN: $[[ inputs.push_root_domain ]]
-    PUSH_PROJECT_PATH: $[[ inputs.push_project_path ]]
-    PUSH_REF: $[[ component.reference ]]
-    PUSH_SHA: $[[ component.sha ]]
-    PUSH_CLONE_DIR: $[[ inputs.push_clone_dir ]]
   script:
-    - |
-      if [ -f ./ci/run-stop-preview.sh ]; then
-        bash ./ci/run-stop-preview.sh
-      else
-        bash "${PUSH_CLONE_DIR:-.push}/ci/run-stop-preview.sh"
-      fi
+    - bash "$(test -f ci/run-stop-preview.sh && echo ci || echo "${PUSH_CLONE_DIR:-.push}/ci")/run-stop-preview.sh"
   environment:
     name: review/$CI_COMMIT_REF_SLUG
     action: stop
   when: manual
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  rules: !reference [.push:review-rules, rules]
 
-# The preview jobs are part of the component too. A project with a readiness
-# gate overrides `deploy_review` (usually by replacing `script:`), and GitLab
-# merges the rest of this definition underneath it.
+# The concrete jobs below are part of the component. A project that needs
+# `needs`, a guard, a resource group or a path gate declares a job of the same
+# name and GitLab merges it over this one, so it keeps the script, variables
+# and tags. `production: false` or `review: false` switches a set off.
+deploy:
+  extends: .push:deploy
+  variables:
+    PUSH_JOBS_ENABLED: "$[[ inputs.production ]]"
+  rules:
+    - if: $PUSH_JOBS_ENABLED == "false"
+      when: never
+    - !reference [.push:production-rules, rules]
+  environment:
+    name: $[[ inputs.environment_name ]]
+    url: $[[ inputs.environment_url ]]
+
+wait:
+  extends: .push:wait
+  variables:
+    PUSH_JOBS_ENABLED: "$[[ inputs.production ]]"
+  rules:
+    - if: $PUSH_JOBS_ENABLED == "false"
+      when: never
+    - !reference [.push:production-rules, rules]
+  # Optional so a path-gated or docs-only deploy does not make `wait`
+  # unschedulable. The wait script treats an already-Available deployment as
+  # success, so it is safe to run when nothing was applied.
+  needs:
+    - job: deploy
+      optional: true
+
 deploy_review:
   extends: .push:review
+  variables:
+    PUSH_JOBS_ENABLED: "$[[ inputs.review ]]"
+  rules:
+    - if: $PUSH_JOBS_ENABLED == "false"
+      when: never
+    - !reference [.push:review-rules, rules]
 
 wait_review:
   extends: .push:review-wait
+  variables:
+    PUSH_JOBS_ENABLED: "$[[ inputs.review ]]"
+  rules:
+    - if: $PUSH_JOBS_ENABLED == "false"
+      when: never
+    - !reference [.push:review-rules, rules]
   needs:
     - job: deploy_review
       optional: true
 
 stop_review:
   extends: .push:stop-review
+  variables:
+    PUSH_JOBS_ENABLED: "$[[ inputs.review ]]"
+  rules:
+    - if: $PUSH_JOBS_ENABLED == "false"
+      when: never
+    - !reference [.push:review-rules, rules]
