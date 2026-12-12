@@ -45,6 +45,7 @@ Requires [devenv](https://devenv.sh/). `./test/e2e.sh` runs the end-to-end tests
 
 - [docs/guide.md](docs/guide.md): the jobs the component creates, built static sites, Postgres and object storage, and deploy targets.
 - [Deploy component](https://gitlab.techtailors.net/explore/catalog/slopkit/push): every input.
+- [CHANGELOG.md](CHANGELOG.md): user-visible changes.
 
 ## Status
 
