@@ -29,6 +29,20 @@ deploy:
   needs: [test, build]
 ```
 
+`production: false` drops `deploy` and `wait`, and `review: false` drops the
+three preview jobs, for a project that defines its own or has no previews:
+
+```yaml
+include:
+  - component: $CI_SERVER_FQDN/slopkit/push/deploy@main
+    inputs:
+      push_root_domain: example.com
+      review: false
+```
+
+Every Push job retries twice on a runner or GitLab failure (never on a script
+failure) and times out after an hour.
+
 Production deploys run on the default branch and are excluded from scheduled
 pipelines. A project that does want a scheduled deploy overrides `deploy`'s
 `rules`. Deploy and wait jobs are `interruptible: false`, so a newer pipeline
