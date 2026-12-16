@@ -43,6 +43,8 @@ assert_log() {
 }
 
 export PUSH_FLAKE="$ROOT"
+# CI runs this suite with a job token; the renewal has its own tests below.
+unset CI_REGISTRY_PASSWORD REGISTRY_PULL_USER REGISTRY_PULL_PASSWORD
 
 run_wait "$ROOT/apps/example/deploy.nix"
 assert_log "dockerfile app waits on its deployment" \
@@ -81,6 +83,40 @@ assert_log "preview backend stays named backend" \
 PUSH_ROLLOUT_TIMEOUT=60s run_wait "$ROOT/apps/example/deploy.nix"
 assert_log "timeout is configurable" \
   "kubectl rollout status deployment/example -n example --timeout=60s"
+
+# A pull secret written from the deploy job's token expires with that job. The
+# wait renews it from its own token and restarts pods stuck pulling, but leaves
+# a deploy-token secret alone.
+cat >"$WORKDIR/bin/kubectl" <<EOF
+#!/usr/bin/env bash
+echo "kubectl \$*" >>"$WORKDIR/logs"
+if [ "\$*" = "get pods -n example -o json" ]; then
+  cat "$WORKDIR/pods.json"
+fi
+exit 0
+EOF
+chmod +x "$WORKDIR/bin/kubectl"
+cat >"$WORKDIR/pods.json" <<'JSON'
+{"items":[
+ {"metadata":{"name":"example-1"},"status":{"containerStatuses":[{"state":{"waiting":{"reason":"ImagePullBackOff"}}}]}},
+ {"metadata":{"name":"example-2"},"status":{"containerStatuses":[{"state":{"running":{}}}]}},
+ {"metadata":{"name":"example-3"},"status":{"initContainerStatuses":[{"state":{"waiting":{"reason":"ErrImagePull"}}}]}}
+]}
+JSON
+CI_REGISTRY=registry.example.test CI_REGISTRY_PASSWORD=job-token run_wait "$ROOT/apps/example/deploy.nix"
+assert_log "job-token secret is rewritten" \
+  "kubectl create secret docker-registry gitlab-registry --docker-server=registry.example.test"
+assert_log "pods stuck pulling are restarted" \
+  "kubectl delete pod -n example --wait=false example-1 example-3"
+assert_log "the wait still runs" \
+  "kubectl rollout status deployment/example -n example --timeout=180s"
+
+CI_REGISTRY=registry.example.test CI_REGISTRY_PASSWORD=job-token REGISTRY_PULL_USER=deploy REGISTRY_PULL_PASSWORD=x \
+  run_wait "$ROOT/apps/example/deploy.nix"
+if grep -Eq "secret|delete pod" "$WORKDIR/logs"; then
+  fail "a deploy-token pull secret should not be touched"
+fi
+echo "ok: a deploy-token pull secret is left alone"
 
 # kubectl reports a stale progress deadline for a Deployment whose last rollout
 # never became ready, even when the Deployment is Available now. The wait must

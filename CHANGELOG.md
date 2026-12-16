@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Fixed preview pods stuck in `ImagePullBackOff` when `REGISTRY_PULL_USER` is not available to the pipeline. The deploy job wrote the pull secret from its own CI job token, which GitLab revokes when that job ends, so a pod that pulled later got 401. The wait job now rewrites the secret from its own token and restarts pods stuck pulling.
 - `dockerfile` apps deploy each image by digest (`registry/app/component:<commit>@sha256:...`). The tag is the commit SHA, so rebuilding the same commit, for example after a new upstream binary release, overwrote the tag in the registry while nodes that had cached it kept the old image under `imagePullPolicy: IfNotPresent`. A push that falls back to importing the image into the cluster still deploys by tag.
 
 [Unreleased]: https://gitlab.techtailors.net/slopkit/push/-/compare/1.2.3...main
