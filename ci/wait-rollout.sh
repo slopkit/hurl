@@ -5,6 +5,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/push-clone.sh
 . "$SCRIPT_DIR/lib/push-clone.sh"
+# shellcheck source=ensure-registry-pull-secret.sh
+. "$SCRIPT_DIR/ensure-registry-pull-secret.sh"
 
 load_wait_app() {
   local deploy_nix="${1:?deploy.nix path required}"
@@ -114,6 +116,28 @@ wait_deployment() {
   return 1
 }
 
+# Without REGISTRY_PULL_USER the deploy job writes the pull secret from its own
+# CI job token, and GitLab revokes that token when the deploy job ends. A pod
+# that pulls later gets 401 and stays in ImagePullBackOff until the wait times
+# out. Rewrite the secret from this job's token, which stays valid while the
+# wait runs, and restart pods stuck pulling. Best effort: the wait reports
+# whatever is still wrong.
+renew_job_token_pull_secret() {
+  local ns="$1" stuck
+  [ -z "${REGISTRY_PULL_USER:-}" ] || return 0
+  [ -n "${CI_REGISTRY_PASSWORD:-}" ] || return 0
+  APP_NAME="$ns" ensure_registry_pull_secret >/dev/null 2>&1 || return 0
+  stuck="$(kubectl get pods -n "$ns" -o json 2>/dev/null | jq -r '
+    .items[]
+    | select(any((.status.containerStatuses // [])[], (.status.initContainerStatuses // [])[];
+        .state.waiting.reason == "ErrImagePull" or .state.waiting.reason == "ImagePullBackOff"))
+    | .metadata.name' 2>/dev/null || true)"
+  [ -n "$stuck" ] || return 0
+  echo "Renewed the job-token pull secret; restarting pods stuck pulling: $(tr '\n' ' ' <<<"$stuck")"
+  # shellcheck disable=SC2086
+  kubectl delete pod -n "$ns" --wait=false $stuck >/dev/null 2>&1 || true
+}
+
 wait_for_rollout() {
   local deploy_nix="${1:-${DEPLOY_NIX:?DEPLOY_NIX is required}}"
   load_wait_app "$deploy_nix" || return 1
@@ -133,6 +157,8 @@ wait_for_rollout() {
     fi
     return 0
   fi
+
+  renew_job_token_pull_secret "$APP_NAME"
 
   if [ "$(jq 'length' <<<"$COMPONENTS_JSON")" -gt 0 ]; then
     while read -r name; do

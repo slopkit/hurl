@@ -108,7 +108,45 @@ build_and_push_image() {
   fi
   "$CONTAINER_RUNTIME" tag "$image" "$image_latest"
   IMAGE="$image"
-  "$CONTAINER_RUNTIME" push "$image" || import_image_after_push_failure
+  local digest=""
+  if push_image_with_digest "$image"; then
+    digest="$PUSHED_DIGEST"
+  else
+    import_image_after_push_failure
+  fi
   "$CONTAINER_RUNTIME" push "$image_latest" 2>/dev/null || true
-  echo "Image ready: $image"
+  # Deploy by digest. The tag is the commit, so a rebuild of the same commit
+  # (a new upstream binary, a new base image) overwrites it in the registry,
+  # and a node that cached the tag keeps running the old image under
+  # imagePullPolicy IfNotPresent. `repo:tag@sha256:...` names the content.
+  if [ -n "$digest" ]; then
+    IMAGE="$image@$digest"
+  fi
+  echo "Image ready: $IMAGE"
+}
+
+# Push `$1` and set PUSHED_DIGEST to the registry's manifest digest, or to ""
+# when the runtime cannot report it. Fails only when the push itself fails.
+push_image_with_digest() {
+  local image="$1" digest_file
+  PUSHED_DIGEST=""
+  digest_file="$(mktemp)"
+  # podman writes the digest with --digestfile; docker rejects the flag.
+  if "$CONTAINER_RUNTIME" push --digestfile "$digest_file" "$image" 2>/dev/null; then
+    PUSHED_DIGEST="$(tr -d '[:space:]' <"$digest_file")"
+  elif "$CONTAINER_RUNTIME" push "$image"; then
+    local repo="${image%:*}"
+    PUSHED_DIGEST="$("$CONTAINER_RUNTIME" image inspect \
+      --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" 2>/dev/null \
+      | sed -n "s|^${repo}@\(sha256:[0-9a-f]\{64\}\)$|\1|p" | head -n 1)"
+  else
+    rm -f "$digest_file"
+    return 1
+  fi
+  rm -f "$digest_file"
+  case "$PUSHED_DIGEST" in
+    sha256:*) ;;
+    *) PUSHED_DIGEST="" ;;
+  esac
+  return 0
 }
