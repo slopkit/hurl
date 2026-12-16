@@ -204,7 +204,8 @@ if [ "$APP_TYPE" = "dockerfile" ]; then
       [ -n "$dockerfile" ] || continue
       component_image="$REGISTRY/$APP_NAME/$name:$COMMIT"
       build_and_push_image "$component_image" "$APP_DIR/$dockerfile" "$APP_DIR"
-      IMAGES_NIX+=" ${name} = \"${component_image}\";"
+      # build_and_push_image leaves the digest-pinned reference in IMAGE.
+      IMAGES_NIX+=" ${name} = \"${IMAGE}\";"
     done < <(jq -r 'keys[]' <<<"$COMPONENTS_JSON")
   else
     IMAGE="$REGISTRY/$APP_NAME:$COMMIT"

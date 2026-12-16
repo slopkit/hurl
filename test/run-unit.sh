@@ -14,6 +14,7 @@ tests=(
   test/static-build.sh
   test/apply-manifests.sh
   test/push-clone.sh
+  test/build-push-image.sh
 )
 
 failed=0

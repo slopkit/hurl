@@ -13,4 +13,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - `static-nginx` apps moved from the pinned `nginx:1.27.4-alpine` image to `docker.io/library/nginx:latest`, which the deploy job pulls for the target platform (`CONTAINER_PLATFORM`) before applying manifests.
 - The `apps/example-web` frontend Dockerfile builds from `nginx:latest` instead of `nginx:1.27-alpine`.
 
+### Fixed
+
+- `dockerfile` apps deploy each image by digest (`registry/app/component:<commit>@sha256:...`). The tag is the commit SHA, so rebuilding the same commit, for example after a new upstream binary release, overwrote the tag in the registry while nodes that had cached it kept the old image under `imagePullPolicy: IfNotPresent`. A push that falls back to importing the image into the cluster still deploys by tag.
+
 [Unreleased]: https://gitlab.techtailors.net/slopkit/push/-/compare/1.2.3...main
