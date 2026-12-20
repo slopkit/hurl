@@ -215,6 +215,45 @@ in {
       };
     };
 
+    cors = {
+      enable = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          static only: answer cross-origin requests on the primary host with
+          CORS headers, set by a Traefik `headers` Middleware on the app's
+          ingress. The bucket's own S3 CORS rules are not touched, so no
+          bucket-owner key is needed. Preflight (OPTIONS) requests are answered
+          by Traefik.
+        '';
+      };
+
+      allowOrigins = mkOption {
+        type = types.listOf types.str;
+        default = [ "*" ];
+        example = [ "https://example.com" ];
+        description = "Origins sent back in Access-Control-Allow-Origin; `*` allows any";
+      };
+
+      allowMethods = mkOption {
+        type = types.listOf types.str;
+        default = [ "GET" "HEAD" "OPTIONS" ];
+        description = "Access-Control-Allow-Methods";
+      };
+
+      allowHeaders = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "Access-Control-Allow-Headers: request headers a preflight may ask for";
+      };
+
+      maxAge = mkOption {
+        type = types.int;
+        default = 3600;
+        description = "Access-Control-Max-Age in seconds: how long a browser caches a preflight";
+      };
+    };
+
     pullSecret = mkOption {
       type = types.nullOr types.str;
       default = null;
@@ -334,6 +373,18 @@ in {
       default = "";
       example = "dist";
       description = "static: directory under deploy.nix, usually `build.command`'s output, whose whole tree is uploaded as the site root. Replaces `staticPaths`";
+    };
+
+    staticUpload = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        static: false makes the deploy upload nothing. Push still owns the
+        bucket, its key and the ingress, and another writer fills the bucket
+        (for example `rig publish` for an image repository). Leave
+        `staticPaths`, `staticRoot` and `build.command` unset. Uploads never
+        delete objects, so turning this on later only adds files.
+      '';
     };
 
     contentRevision = mkOption {

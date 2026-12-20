@@ -244,6 +244,12 @@ finish_static_s3_deploy() {
   push_dir="$(resolve_push_flake_path 2>/dev/null || echo "${PUSH_FLAKE:-${PUSH_CLONE_DIR:-.push}}")"
   # shellcheck source=populate-static-s3.sh
   . "${push_dir}/ci/populate-static-s3.sh"
+  if [ "${STATIC_UPLOAD:-true}" = "false" ]; then
+    # app.staticUpload = false: another writer fills the bucket. The wait job
+    # still checks that the S3Bucket is ready.
+    echo "--- app.staticUpload = false: no upload ---"
+    return 0
+  fi
   populate_static_s3 "$APP_NAME" "$APP_NAME" "${STATIC_UPLOAD_DIR:-$APP_DIR}" "$STATIC_PATHS_JSON"
 }
 
