@@ -9,6 +9,7 @@ tests=(
   test/list-variable-refs.sh
   test/eval-manifests.sh
   test/preview.sh
+  test/deploy-branch-guard.sh
   test/wait-rollout.sh
   test/populate-static-s3.sh
   test/static-build.sh
