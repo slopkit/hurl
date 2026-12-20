@@ -6,6 +6,7 @@ parent: deploy-privilege-split
 spec: deploy-privilege-split
 source_mr_iid: 1
 split_from_mr_iid: 1
+mr_iid: 22
 ---
 # A production deploy job off the default branch exits before touching the cluster
 
