@@ -8,6 +8,8 @@ in {
       app = config.app;
       defaultDomain = if app.domain != null then app.domain else "${app.name}.${app.rootDomain}";
       localDev = lib.hasInfix "nip.io" defaultDomain;
+      # Previews use Traefik's default (wildcard) certificate; see route.nix.
+      ownCert = !localDev && !app.preview;
 
       authMiddlewares =
         if !app.sso.enable then [ ]
@@ -25,7 +27,7 @@ in {
         (lib.optionalAttrs localDev {
           "traefik.ingress.kubernetes.io/router.entrypoints" = "web";
         })
-        // (lib.optionalAttrs (!localDev) {
+        // (lib.optionalAttrs ownCert {
           "cert-manager.io/cluster-issuer" = "default";
         })
         // extra;
@@ -74,7 +76,7 @@ in {
           };
           spec = {
             ingressClassName = "traefik";
-            tls = lib.optionals (!localDev) [{
+            tls = lib.optionals ownCert [{
               hosts = [ defaultDomain ];
               secretName = "${app.name}-tls";
             }];
@@ -100,7 +102,7 @@ in {
           };
           spec = {
             ingressClassName = "traefik";
-            tls = lib.optionals (!localDev) [{
+            tls = lib.optionals ownCert [{
               hosts = app.extraDomains;
               secretName = "${app.name}-aliases-tls";
             }];

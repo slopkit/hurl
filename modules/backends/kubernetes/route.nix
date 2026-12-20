@@ -42,11 +42,17 @@ in {
 
       localDev = host: lib.hasInfix "nip.io" host;
 
+      # Previews do not request their own certificate: Let's Encrypt allows 50
+      # new certificates per registered domain per week, and one per preview
+      # branch used that up. Traefik serves its default certificate (a
+      # *.<rootDomain> wildcard in the default TLSStore) on websecure instead.
+      ownCert = host: !(localDev host) && !app.preview;
+
       ingressAnnotations = { hosts, localOnly }:
         let host = builtins.head hosts;
         in (lib.optionalAttrs (localDev host) {
           "traefik.ingress.kubernetes.io/router.entrypoints" = "web";
-        }) // (lib.optionalAttrs (!localDev host) {
+        }) // (lib.optionalAttrs (ownCert host) {
           "cert-manager.io/cluster-issuer" = "default";
         }) // middlewareAnnotation { inherit hosts localOnly; };
 
@@ -93,7 +99,7 @@ in {
         };
         spec = {
           ingressClassName = "traefik";
-          tls = lib.optionals (!(localDev (builtins.head hosts))) [{
+          tls = lib.optionals (ownCert (builtins.head hosts)) [{
             inherit hosts;
             secretName = "${name}-tls";
           }];

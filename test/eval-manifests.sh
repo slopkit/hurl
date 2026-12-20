@@ -147,6 +147,7 @@ eval_preview_objects() {
       kind = o.kind;
       name = o.metadata.name or \"\";
       namespace = o.metadata.namespace or \"\";
+      annotations = o.metadata.annotations or {};
       spec = o.spec or {};
     }) eval.config.kubernetes.objects
   "
@@ -162,5 +163,16 @@ assert_contains "preview uses suffixed name" "$PREVIEW" '"name":"site-rev-featur
 assert_contains "preview host uses rootDomain" "$PREVIEW" '"host":"site-rev-feature.review.example.com"'
 assert_not_contains "preview drops production domain" "$PREVIEW" "prod.example.com"
 assert_not_contains "preview drops extraDomains" "$PREVIEW" "alias.example.com"
+assert_not_contains "static preview requests no certificate" "$PREVIEW" "cert-manager.io/cluster-issuer"
+assert_not_contains "static preview has no TLS secret" "$PREVIEW" '"secretName":"site-rev-feature-tls"'
+assert_contains "static production requests a certificate" "$ALIASES" '"cert-manager.io/cluster-issuer":"default"'
+assert_contains "static production has a TLS secret" "$ALIASES" '"secretName":"site-tls"'
+
+WEB_PREVIEW="$(eval_preview_objects "$ROOT/apps/example-web/deploy.nix" "example-web-rev-feature" "review.example.com")"
+assert_contains "dockerfile preview host uses rootDomain" "$WEB_PREVIEW" '"host":"example-web-rev-feature.review.example.com"'
+assert_not_contains "dockerfile preview requests no certificate" "$WEB_PREVIEW" "cert-manager.io/cluster-issuer"
+assert_not_contains "dockerfile preview has no TLS block" "$WEB_PREVIEW" '"tls":[{'
+assert_contains "dockerfile production requests a certificate" "$MULTI" '"cert-manager.io/cluster-issuer":"default"'
+assert_contains "dockerfile production has a TLS block" "$MULTI" '"tls":[{'
 
 echo "All manifest eval tests passed."
