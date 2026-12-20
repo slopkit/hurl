@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- Preview (review) deploys no longer request their own Let's Encrypt certificate: their Ingresses carry no `cert-manager.io/cluster-issuer` annotation and no `tls` block, and Traefik serves its default certificate on `websecure`. Each preview branch used to issue a new certificate, and previews alone used up Let's Encrypt's 50 new certificates per registered domain per week. The cluster's default TLSStore should hold a `*.<rootDomain>` wildcard; production and custom-domain deploys still request their own certificate.
 - `static-nginx` apps moved from the pinned `nginx:1.27.4-alpine` image to `docker.io/library/nginx:latest`, which the deploy job pulls for the target platform (`CONTAINER_PLATFORM`) before applying manifests.
 - The `apps/example-web` frontend Dockerfile builds from `nginx:latest` instead of `nginx:1.27-alpine`.
 
