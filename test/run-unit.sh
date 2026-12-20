@@ -12,6 +12,7 @@ tests=(
   test/wait-rollout.sh
   test/populate-static-s3.sh
   test/static-build.sh
+  test/validate-deploy-env.sh
   test/apply-manifests.sh
   test/push-clone.sh
   test/build-push-image.sh

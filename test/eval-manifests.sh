@@ -163,4 +163,23 @@ assert_contains "preview host uses rootDomain" "$PREVIEW" '"host":"site-rev-feat
 assert_not_contains "preview drops production domain" "$PREVIEW" "prod.example.com"
 assert_not_contains "preview drops extraDomains" "$PREVIEW" "alias.example.com"
 
+CORS="$(eval_objects "$ROOT/test/fixtures/static-cors.nix")"
+assert_contains "cors middleware lives in garage" "$CORS" '"kind":"Middleware","name":"catalog-cors","namespace":"garage"'
+assert_contains "cors allows any origin by default" "$CORS" '"accessControlAllowOriginList":["*"]'
+assert_contains "cors default methods" "$CORS" '"accessControlAllowMethods":["GET","HEAD","OPTIONS"]'
+assert_contains "cors default max age" "$CORS" '"accessControlMaxAge":3600'
+assert_contains "cors varies on Origin" "$CORS" '"addVaryHeader":true'
+assert_not_contains "cors default sends no allow-headers" "$CORS" 'accessControlAllowHeaders'
+assert_contains "cors ingress references the middleware" "$CORS" '"traefik.ingress.kubernetes.io/router.middlewares":"garage-catalog-cors@kubernetescrd"'
+assert_contains "staticUpload=false still owns the bucket" "$CORS" '"bucket":"repo.example.com"'
+
+CORS_SSO="$(eval_objects "$ROOT/test/fixtures/static-cors-headers.nix")"
+assert_contains "cors origin list" "$CORS_SSO" '"accessControlAllowOriginList":["https://app.example.com"]'
+assert_contains "cors allow-headers" "$CORS_SSO" '"accessControlAllowHeaders":["Range"]'
+assert_contains "cors max age override" "$CORS_SSO" '"accessControlMaxAge":600'
+assert_contains "cors runs before SSO" "$CORS_SSO" '"garage-assets-cors@kubernetescrd,authelia-authelia@kubernetescrd"'
+
+NO_CORS="$(eval_objects "$ROOT/apps/example-static/deploy.nix")"
+assert_not_contains "static without cors has no cors middleware" "$NO_CORS" '-cors'
+
 echo "All manifest eval tests passed."

@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `app.cors` for static apps: a Traefik `headers` Middleware on the primary host's ingress sends CORS headers (default: any origin, `GET`/`HEAD`/`OPTIONS`) and answers preflights before SSO.
+- `app.staticUpload = false` for static apps whose bucket another tool fills: the deploy owns the bucket, key and ingress but uploads nothing.
+
 ### Security
 
 - `static-nginx` apps now run `docker.io/library/nginx:latest` with `imagePullPolicy: Always`, so a redeploy or pod restart picks up upstream nginx HTTP/2 fixes instead of the image cached on the node.

@@ -77,6 +77,36 @@ dotfiles such as `.well-known/` included, in place of `staticPaths`:
 A failing build fails the deploy before anything is uploaded. `staticRoot` is
 for `type = "static"` only, and cannot be combined with `staticPaths`.
 
+### CORS and externally written buckets
+
+`cors.enable` makes a static app answer cross-origin requests on its primary
+host. Push adds a Traefik `headers` Middleware to the app's ingress, so the
+headers come from the ingress rather than the bucket's S3 CORS rules, and no
+bucket-owner key is needed. Traefik answers preflight (`OPTIONS`) requests
+itself, before SSO. The defaults allow any origin to `GET`, `HEAD` and
+`OPTIONS`; `cors.allowOrigins`, `cors.allowMethods`, `cors.allowHeaders` and
+`cors.maxAge` narrow them.
+
+`staticUpload = false` deploys the bucket, its key and the ingress but uploads
+nothing, for a bucket another tool fills (an image repository written by
+`rig publish`, for example). Leave `staticPaths`, `staticRoot` and
+`build.command` unset. A bucket that already exists under the app's domain is
+adopted with its objects, and uploads never delete objects.
+
+```nix
+{
+  app = {
+    name = "my-repo";
+    type = "static";
+    domain = "repo.example.com";
+    staticUpload = false;
+    cors.enable = true;
+  };
+}
+```
+
+Both options are for `type = "static"` only.
+
 ### Postgres and object storage
 
 dockerfile apps can ask for a database and a private bucket in `deploy.nix`:
