@@ -24,7 +24,7 @@ eval_objects() {
 
 assert_contains() {
   local label="$1" haystack="$2" needle="$3"
-  if ! grep -Fq "$needle" <<<"$haystack"; then
+  if ! grep -Fq -- "$needle" <<<"$haystack"; then
     echo "FAIL: $label" >&2
     echo "  missing: $needle" >&2
     exit 1
@@ -34,7 +34,7 @@ assert_contains() {
 
 assert_not_contains() {
   local label="$1" haystack="$2" needle="$3"
-  if grep -Fq "$needle" <<<"$haystack"; then
+  if grep -Fq -- "$needle" <<<"$haystack"; then
     echo "FAIL: $label" >&2
     echo "  unexpectedly present: $needle" >&2
     exit 1
@@ -193,5 +193,17 @@ assert_contains "cors runs before SSO" "$CORS_SSO" '"garage-assets-cors@kubernet
 
 NO_CORS="$(eval_objects "$ROOT/apps/example-static/deploy.nix")"
 assert_not_contains "static without cors has no cors middleware" "$NO_CORS" '-cors'
+
+PUBLIC="$(eval_objects "$ROOT/test/fixtures/sso-public-paths.nix")"
+PUBLIC_INGRESS="$(jq -c '.[] | select(.kind == "Ingress" and .name == "panel.example.com-public")' <<<"$PUBLIC")"
+MAIN_INGRESS="$(jq -c '.[] | select(.kind == "Ingress" and .name == "panel.example.com")' <<<"$PUBLIC")"
+assert_contains "public paths get their own ingress" "$PUBLIC_INGRESS" '"path":"/public"'
+assert_contains "public ingress routes to the covering component" "$PUBLIC_INGRESS" '"service":{"name":"panel","port":{"number":80}}'
+assert_not_contains "public ingress has no SSO" "$PUBLIC_INGRESS" "authelia"
+assert_not_contains "public ingress requests no second certificate" "$PUBLIC_INGRESS" "cert-manager.io/cluster-issuer"
+assert_contains "public ingress reuses the main TLS secret" "$PUBLIC_INGRESS" '"secretName":"panel.example.com-tls"'
+assert_contains "main ingress keeps SSO" "$MAIN_INGRESS" "authelia-authelia@kubernetescrd"
+assert_not_contains "main ingress does not list the public path" "$MAIN_INGRESS" '"path":"/public"'
+assert_not_contains "no public ingress without publicPaths" "$EXAMPLE" '-public'
 
 echo "All manifest eval tests passed."

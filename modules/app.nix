@@ -213,6 +213,18 @@ in {
         default = false;
         description = "Require SSO on non-localOnly routes";
       };
+
+      publicPaths = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "/public" ];
+        description = ''
+          Path prefixes that stay open when `sso.enable` is set, for example a
+          public JSON endpoint on an SSO-protected panel. Push routes each one
+          through a second Ingress without the SSO middleware, to the component
+          whose prefix matches it longest on the same host. dockerfile apps only.
+        '';
+      };
     };
 
     cors = {

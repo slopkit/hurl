@@ -107,6 +107,28 @@ adopted with its objects, and uploads never delete objects.
 
 Both options are for `type = "static"` only.
 
+### Public paths on an SSO app
+
+`sso.enable` puts every route of the app behind SSO. `sso.publicPaths` lists
+path prefixes that stay open, such as a public JSON endpoint on a panel. Push
+gives them a second Ingress without the SSO middleware, routed to the
+component whose prefix covers each path longest on the same host. It shares
+the main Ingress's certificate. dockerfile apps only.
+
+```nix
+{
+  app = {
+    name = "panel";
+    type = "dockerfile";
+    domain = "panel.example.com";
+    sso = {
+      enable = true;
+      publicPaths = [ "/public" ];
+    };
+  };
+}
+```
+
 ### Postgres and object storage
 
 dockerfile apps can ask for a database and a private bucket in `deploy.nix`:
