@@ -12,7 +12,7 @@ The suite starts empty. The agency tester adds the Scenario for each change a pe
 
 ## The environment under test
 
-Steps read the base URL of the environment from `HUNT_BASE_URL`: a merge request's preview in an agency run, production, or a local dev server. Never hardcode it in a Step. When the project has no URL (a CLI or a library), Steps run the build from this checkout; say how here.
+Push is a deploy toolchain, not a web app: there is no `HUNT_BASE_URL`. The Scenarios run `ci/deploy.sh` from this checkout against the fixture `test/fixtures/static-deploy.nix`, with stub `nix`, `podman`, `kubectl` and `ssh` on `PATH` that only record their calls. No cluster, registry or network is touched.
 
 When Steps need anything else (a token, a seeded account, an agent the environment must have), name the variable here and say where it comes from, for example a job artifact of the preview deploy. Never commit a secret.
 
