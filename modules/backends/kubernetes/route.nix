@@ -30,12 +30,12 @@ in {
 
       localOnlyMiddleware = [ "traefik-lan-only@kubernetescrd" ];
 
-      middlewareAnnotation = { hosts, localOnly }:
+      middlewareAnnotation = { hosts, localOnly, public ? false }:
         let
           host = builtins.head hosts;
           mw =
             (lib.optionals localOnly localOnlyMiddleware)
-            ++ (lib.optionals (!localOnly) (authMiddlewaresFor host));
+            ++ (lib.optionals (!localOnly && !public) (authMiddlewaresFor host));
         in lib.optionalAttrs (mw != [ ]) {
           "traefik.ingress.kubernetes.io/router.middlewares" = lib.concatStringsSep "," mw;
         };
@@ -48,13 +48,15 @@ in {
       # *.<rootDomain> wildcard in the default TLSStore) on websecure instead.
       ownCert = host: !(localDev host) && !app.preview;
 
-      ingressAnnotations = { hosts, localOnly }:
+      # The public Ingress shares the main one's TLS secret but carries no
+      # cert-manager annotation, so only one Certificate owns that secret.
+      ingressAnnotations = { hosts, localOnly, public ? false }:
         let host = builtins.head hosts;
         in (lib.optionalAttrs (localDev host) {
           "traefik.ingress.kubernetes.io/router.entrypoints" = "web";
-        }) // (lib.optionalAttrs (ownCert host) {
+        }) // (lib.optionalAttrs (ownCert host && !public) {
           "cert-manager.io/cluster-issuer" = "default";
-        }) // middlewareAnnotation { inherit hosts localOnly; };
+        }) // middlewareAnnotation { inherit hosts localOnly public; };
 
       sortPaths = paths:
         lib.sort (a: b: lib.stringLength a.path > lib.stringLength b.path) paths;
@@ -92,10 +94,10 @@ in {
         }
       ) { } componentRoutes;
 
-      mkIngress = name: { hosts, paths, localOnly }: {
+      mkIngress = name: { hosts, paths, localOnly, public ? false }: {
         metadata = {
           namespace = app.name;
-          annotations = ingressAnnotations { inherit hosts localOnly; };
+          annotations = ingressAnnotations { inherit hosts localOnly public; };
         };
         spec = {
           ingressClassName = "traefik";
@@ -109,8 +111,36 @@ in {
           }) hosts;
         };
       };
+      # `sso.publicPaths`: one more Ingress per SSO host, holding only the
+      # public prefixes, each sent to the backend of the longest component
+      # prefix that covers it. Traefik ranks the longer path rule first, so
+      # these win over the SSO route on `/`.
+      publicPaths = app.sso.publicPaths;
+
+      backendFor = paths: publicPath:
+        let
+          covers = entry: lib.hasPrefix entry.path publicPath;
+          matching = sortPaths (lib.filter covers paths);
+        in if matching == [ ] then null else (builtins.head matching).backend;
+
+      publicRoutes = lib.filterAttrs (_: route: route.paths != [ ]) (lib.mapAttrs (_: route: {
+        inherit (route) hosts localOnly;
+        public = true;
+        paths = lib.concatMap (publicPath:
+          let backend = backendFor route.paths publicPath;
+          in lib.optional (backend != null) {
+            path = publicPath;
+            pathType = "Prefix";
+            inherit backend;
+          }) publicPaths;
+      }) groupedRoutes);
+
+      publicIngresses = lib.optionalAttrs (app.sso.enable && publicPaths != [ ])
+        (lib.mapAttrs' (name: route:
+          lib.nameValuePair "${name}-public" (mkIngress name route)) publicRoutes);
     in {
-      kubernetes.resources.ingresses = lib.mapAttrs mkIngress groupedRoutes;
+      kubernetes.resources.ingresses =
+        (lib.mapAttrs mkIngress groupedRoutes) // publicIngresses;
     }
   );
 }
