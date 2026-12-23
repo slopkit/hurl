@@ -10,6 +10,13 @@ This project publishes reusable GitLab CI/CD components from the [CI/CD catalog]
 
 Deploy an app to k3s using the omega shell runner (`tags: [nix, k8s]`). The consuming project must provide `deploy.nix`. A `flake.nix` is not required.
 
+`deploy.nix` is either a plain attrset or a `{ variables, ... }:` function that
+returns an attrset setting only `app`. Any other top-level attribute, such as
+`imports` or `kubernetes`, fails evaluation so a branch cannot add cluster
+objects outside the app schema. `app.name` must be an RFC 1123 DNS label of at
+most 63 characters and cannot be `default`, `garage`, `kube-node-lease`,
+`kube-public` or `kube-system`.
+
 ```yaml
 include:
   - component: $CI_SERVER_FQDN/slopkit/push/deploy@main
