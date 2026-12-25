@@ -48,6 +48,15 @@ pipelines. A project that does want a scheduled deploy overrides `deploy`'s
 `rules`. Deploy and wait jobs are `interruptible: false`, so a newer pipeline
 cannot cancel a rollout halfway.
 
+`ci/deploy.sh` enforces the branch itself: a non-preview deploy exits before it
+evaluates `deploy.nix`, logs in to a registry, builds, uploads, or calls the
+cluster unless `CI_COMMIT_BRANCH` equals `CI_DEFAULT_BRANCH`. Job `rules:` and
+`.push:production-rules` are a convenience, not the security boundary; widening
+them on a feature branch still fails before the cluster is touched. Previews
+(`PUSH_PREVIEW=1` or a `review/*` environment) stay allowed on merge request
+branches. For a local run off the default branch, set
+`PUSH_ALLOW_NON_DEFAULT_BRANCH=1`.
+
 After apply, `wait` blocks until the rollout finishes (`kubectl rollout status`,
 or S3Bucket ready for static apps). It needs `deploy` optionally, and treats a
 Deployment that is already `Available` at its current generation as success, so

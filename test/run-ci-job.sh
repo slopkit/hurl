@@ -44,6 +44,8 @@ run_deploy_job() {
   local wait_job
   wait_job="$(resolve_ci_wait_job)"
 
+  # Local e2e runs from a feature checkout and gitlab-ci-local sets
+  # CI_COMMIT_BRANCH from it, so use the documented local opt-in.
   run_gitlab_ci_local() {
     local name="$1"
     log "Running ${name} via gitlab-ci-local (shell executor)"
@@ -57,6 +59,7 @@ run_deploy_job() {
       --variable "CONTAINER_RUNTIME=podman" \
       --variable "CONTAINER_PLATFORM=${CONTAINER_PLATFORM:-linux/amd64}" \
       --variable "CI_PIPELINE_SOURCE=web" \
+      --variable "PUSH_ALLOW_NON_DEFAULT_BRANCH=1" \
       --ignore-predefined-vars CI_PIPELINE_SOURCE \
       --cleanup
   }

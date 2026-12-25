@@ -6,7 +6,14 @@ set -euo pipefail
 #   <deploy-nix-path>  Path to the deploy.nix file for the app
 #   [vm-host]          SSH target for the k3s VM (user@host)
 #
+# Non-preview deploys require CI_COMMIT_BRANCH to equal CI_DEFAULT_BRANCH. For a
+# local run outside a default-branch pipeline, set
+# PUSH_ALLOW_NON_DEFAULT_BRANCH=1.
+#
 # Environment:
+#   PUSH_ALLOW_NON_DEFAULT_BRANCH=1
+#                      Allow a non-preview deploy from a non-default branch (local runs)
+#   PUSH_PREVIEW=1     Run as a preview even off the default branch
 #   DOCKER_REGISTRY    Container registry (default: $CI_REGISTRY_IMAGE, else ghcr.io/push)
 #   GIT_COMMIT         Image tag (default: git HEAD or "latest")
 #   SSH_KEY            Path to SSH private key (default: test/state/ssh/id_ed25519 when present)
@@ -17,10 +24,10 @@ set -euo pipefail
 #   PUSH_ROOT_DOMAIN  Ingress root domain (default: 127.0.0.1.nip.io for deploy@127.0.0.1)
 #
 # Example (monorepo):
-#   ./ci/deploy.sh ./apps/my-app/deploy.nix deploy@127.0.0.1
+#   PUSH_ALLOW_NON_DEFAULT_BRANCH=1 ./ci/deploy.sh ./apps/my-app/deploy.nix deploy@127.0.0.1
 #
 # Example (multi-repo, run from app root):
-#   ./ci/deploy.sh ./deploy.nix deploy@127.0.0.1
+#   PUSH_ALLOW_NON_DEFAULT_BRANCH=1 ./ci/deploy.sh ./deploy.nix deploy@127.0.0.1
 
 DEPLOY_NIX="${1:?"Usage: $0 <deploy-nix-path> [vm-host]"}"
 VM_HOST="${2:-}"
@@ -31,6 +38,37 @@ _DEPLOY_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_DEPLOY_SCRIPT_DIR/lib/push-clone.sh"
 # shellcheck source=lib/ssh.sh
 . "$_DEPLOY_SCRIPT_DIR/lib/ssh.sh"
+# shellcheck source=preview.sh
+. "$_DEPLOY_SCRIPT_DIR/preview.sh"
+
+# Job YAML rules are a convenience a consumer can override; enforce the branch
+# here, before app evaluation, registry login, build, upload, or any cluster call.
+require_default_branch() {
+  if push_is_preview || [ "${PUSH_ALLOW_NON_DEFAULT_BRANCH:-}" = "1" ]; then
+    return 0
+  fi
+
+  local branch="${CI_COMMIT_BRANCH:-}"
+  local default_branch="${CI_DEFAULT_BRANCH:-}"
+  if [ -n "$branch" ] && [ "$branch" = "$default_branch" ]; then
+    return 0
+  fi
+
+  {
+    echo "ERROR: refusing to deploy: branch ${branch:-<unset>} (CI_COMMIT_BRANCH) is not the default branch ${default_branch:-<unset>} (CI_DEFAULT_BRANCH)."
+    if [ -z "$branch" ]; then
+      echo "CI_COMMIT_BRANCH is unset or empty."
+    fi
+    if [ -z "$default_branch" ]; then
+      echo "CI_DEFAULT_BRANCH is unset or empty."
+    fi
+    echo "Production deploys only run on the default branch; previews (PUSH_PREVIEW=1 or a review/* environment) are allowed."
+    echo "Local runs may set PUSH_ALLOW_NON_DEFAULT_BRANCH=1."
+  } >&2
+  exit 1
+}
+
+require_default_branch
 
 DEFAULT_SSH_KEY="$REPO_ROOT/test/state/ssh/id_ed25519"
 if [ -z "${SSH_KEY:-}" ] && [ -f "$DEFAULT_SSH_KEY" ]; then
@@ -159,8 +197,6 @@ maybe_login_container_registry() {
 }
 
 validate_deploy_env
-# shellcheck source=preview.sh
-. "${PUSH_FLAKE}/ci/preview.sh"
 if push_is_preview; then
   export PUSH_PREVIEW=1
   if [ -n "${PUSH_PREVIEW_ROOT_DOMAIN:-}" ]; then
