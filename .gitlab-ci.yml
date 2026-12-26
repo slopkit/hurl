@@ -8,7 +8,7 @@ include:
     inputs:
       stage: check
       gate: ci
-      version: "540841b1"
+      version: "845e4915"
   # Self-include the component from the branch under test. This repo's example
   # jobs extend the same .push:* templates every consumer gets, and the pipeline
   # that changes the component runs the version it is proposing.
