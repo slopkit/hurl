@@ -12,7 +12,7 @@ The suite starts empty. The agency tester adds the Scenario for each change a pe
 
 ## The environment under test
 
-Steps read the base URL of the environment from `HUNT_BASE_URL`: a merge request's preview in an agency run, production, or a local dev server. Never hardcode it in a Step. When the project has no URL (a CLI or a library), Steps run the build from this checkout; say how here.
+Push is a library and CI component, so there is no URL. Steps evaluate the `deploy.nix` files in this checkout with `nix eval`, through the flake's `listDeployApp` (deploy validation) and `mkAppEval` (manifest generation). The Step resolves the flake's `nixpkgs` input and points `NIX_PATH` at it, so the checkout does not need a channel; `HUNT_BASE_URL` is unused.
 
 When Steps need anything else (a token, a seeded account, an agent the environment must have), name the variable here and say where it comes from, for example a job artifact of the preview deploy. Never commit a secret.
 
