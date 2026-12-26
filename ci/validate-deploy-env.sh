@@ -22,6 +22,9 @@ validate_deploy_env() {
   DOCKERFILE="$(jq -r '.dockerfile' <<<"$app_json")"
   STATIC_PATHS_JSON="$(jq -c '.staticPaths' <<<"$app_json")"
   STATIC_ROOT="$(jq -r '.staticRoot' <<<"$app_json")"
+  STATIC_UPLOAD="$(jq -r '.staticUpload' <<<"$app_json")"
+  local cors_enable
+  cors_enable="$(jq -r '.corsEnable' <<<"$app_json")"
   BUILD_COMMAND="$(jq -r '.buildCommand' <<<"$app_json")"
   BUILD_PACKAGES_JSON="$(jq -c '.buildPackages' <<<"$app_json")"
   env_json="$(jq -c '.env' <<<"$app_json")"
@@ -63,6 +66,20 @@ validate_deploy_env() {
     echo "ERROR: app.build.command needs type = \"static\" (got $APP_TYPE)" >&2
     exit 1
   fi
+  if [ "$cors_enable" = "true" ] && [ "$APP_TYPE" != "static" ]; then
+    echo "ERROR: app.cors.enable needs type = \"static\" (got $APP_TYPE)" >&2
+    exit 1
+  fi
+  if [ "$STATIC_UPLOAD" = "false" ]; then
+    if [ "$APP_TYPE" != "static" ]; then
+      echo "ERROR: app.staticUpload needs type = \"static\" (got $APP_TYPE)" >&2
+      exit 1
+    fi
+    if [ -n "$STATIC_ROOT" ] || [ -n "$BUILD_COMMAND" ] || [ "$(jq 'length' <<<"$STATIC_PATHS_JSON")" -gt 0 ]; then
+      echo "ERROR: app.staticUpload = false uploads nothing; unset app.staticPaths, app.staticRoot and app.build.command" >&2
+      exit 1
+    fi
+  fi
 
   local count
   count="$(jq 'length' <<<"$env_json")"
@@ -71,5 +88,5 @@ validate_deploy_env() {
   fi
 
   export DEPLOY_NIX_ABS PUSH_FLAKE APP_NAME APP_TYPE COMPONENTS_JSON DOCKERFILE STATIC_PATHS_JSON \
-    STATIC_ROOT BUILD_COMMAND BUILD_PACKAGES_JSON
+    STATIC_ROOT STATIC_UPLOAD BUILD_COMMAND BUILD_PACKAGES_JSON
 }

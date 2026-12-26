@@ -55,6 +55,15 @@ pipelines. A project that does want a scheduled deploy overrides `deploy`'s
 `rules`. Deploy and wait jobs are `interruptible: false`, so a newer pipeline
 cannot cancel a rollout halfway.
 
+`ci/deploy.sh` enforces the branch itself: a non-preview deploy exits before it
+evaluates `deploy.nix`, logs in to a registry, builds, uploads, or calls the
+cluster unless `CI_COMMIT_BRANCH` equals `CI_DEFAULT_BRANCH`. Job `rules:` and
+`.push:production-rules` are a convenience, not the security boundary; widening
+them on a feature branch still fails before the cluster is touched. Previews
+(`PUSH_PREVIEW=1` or a `review/*` environment) stay allowed on merge request
+branches. For a local run off the default branch, set
+`PUSH_ALLOW_NON_DEFAULT_BRANCH=1`.
+
 After apply, `wait` blocks until the rollout finishes (`kubectl rollout status`,
 or S3Bucket ready for static apps). It needs `deploy` optionally, and treats a
 Deployment that is already `Available` at its current generation as success, so
@@ -83,6 +92,58 @@ dotfiles such as `.well-known/` included, in place of `staticPaths`:
 
 A failing build fails the deploy before anything is uploaded. `staticRoot` is
 for `type = "static"` only, and cannot be combined with `staticPaths`.
+
+### CORS and externally written buckets
+
+`cors.enable` makes a static app answer cross-origin requests on its primary
+host. Push adds a Traefik `headers` Middleware to the app's ingress, so the
+headers come from the ingress rather than the bucket's S3 CORS rules, and no
+bucket-owner key is needed. Traefik answers preflight (`OPTIONS`) requests
+itself, before SSO. The defaults allow any origin to `GET`, `HEAD` and
+`OPTIONS`; `cors.allowOrigins`, `cors.allowMethods`, `cors.allowHeaders` and
+`cors.maxAge` narrow them.
+
+`staticUpload = false` deploys the bucket, its key and the ingress but uploads
+nothing, for a bucket another tool fills (an image repository written by
+`rig publish`, for example). Leave `staticPaths`, `staticRoot` and
+`build.command` unset. A bucket that already exists under the app's domain is
+adopted with its objects, and uploads never delete objects.
+
+```nix
+{
+  app = {
+    name = "my-repo";
+    type = "static";
+    domain = "repo.example.com";
+    staticUpload = false;
+    cors.enable = true;
+  };
+}
+```
+
+Both options are for `type = "static"` only.
+
+### Public paths on an SSO app
+
+`sso.enable` puts every route of the app behind SSO. `sso.publicPaths` lists
+path prefixes that stay open, such as a public JSON endpoint on a panel. Push
+gives them a second Ingress without the SSO middleware, routed to the
+component whose prefix covers each path longest on the same host. It shares
+the main Ingress's certificate. dockerfile apps only.
+
+```nix
+{
+  app = {
+    name = "panel";
+    type = "dockerfile";
+    domain = "panel.example.com";
+    sso = {
+      enable = true;
+      publicPaths = [ "/public" ];
+    };
+  };
+}
+```
 
 ### Postgres and object storage
 

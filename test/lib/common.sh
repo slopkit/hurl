@@ -243,7 +243,14 @@ resolve_app_from_deploy_nix() {
   if [ ! -f "$REPO_ROOT/$deploy_nix" ]; then
     die "Deploy nix not found: $deploy_nix"
   fi
-  APP_NAME="$(grep -oP 'name\s*=\s*"\K[^"]+' "$REPO_ROOT/$deploy_nix" | head -1)"
+  # Same evaluation as ci/validate-deploy-env.sh: deploy.nix is read only
+  # through normalize-deploy.nix, never parsed as text.
+  local deploy_nix_abs
+  deploy_nix_abs="$(realpath "$REPO_ROOT/$deploy_nix")"
+  APP_NAME="$(nix eval --impure --raw --expr "
+    let deployLib = import \"${REPO_ROOT}/lib/normalize-deploy.nix\" {};
+    in (deployLib.listDeployApp (/. + \"${deploy_nix_abs#/}\")).name
+  ")" || die "Could not evaluate $deploy_nix"
   [ -n "$APP_NAME" ] || die "Could not read app name from $deploy_nix"
 }
 

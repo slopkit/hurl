@@ -10,9 +10,11 @@ tests=(
   test/deploy-nix-schema.sh
   test/eval-manifests.sh
   test/preview.sh
+  test/deploy-branch-guard.sh
   test/wait-rollout.sh
   test/populate-static-s3.sh
   test/static-build.sh
+  test/validate-deploy-env.sh
   test/apply-manifests.sh
   test/push-clone.sh
   test/build-push-image.sh

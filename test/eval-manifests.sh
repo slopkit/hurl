@@ -24,7 +24,7 @@ eval_objects() {
 
 assert_contains() {
   local label="$1" haystack="$2" needle="$3"
-  if ! grep -Fq "$needle" <<<"$haystack"; then
+  if ! grep -Fq -- "$needle" <<<"$haystack"; then
     echo "FAIL: $label" >&2
     echo "  missing: $needle" >&2
     exit 1
@@ -34,7 +34,7 @@ assert_contains() {
 
 assert_not_contains() {
   local label="$1" haystack="$2" needle="$3"
-  if grep -Fq "$needle" <<<"$haystack"; then
+  if grep -Fq -- "$needle" <<<"$haystack"; then
     echo "FAIL: $label" >&2
     echo "  unexpectedly present: $needle" >&2
     exit 1
@@ -147,6 +147,7 @@ eval_preview_objects() {
       kind = o.kind;
       name = o.metadata.name or \"\";
       namespace = o.metadata.namespace or \"\";
+      annotations = o.metadata.annotations or {};
       spec = o.spec or {};
     }) eval.config.kubernetes.objects
   "
@@ -162,5 +163,47 @@ assert_contains "preview uses suffixed name" "$PREVIEW" '"name":"site-rev-featur
 assert_contains "preview host uses rootDomain" "$PREVIEW" '"host":"site-rev-feature.review.example.com"'
 assert_not_contains "preview drops production domain" "$PREVIEW" "prod.example.com"
 assert_not_contains "preview drops extraDomains" "$PREVIEW" "alias.example.com"
+assert_not_contains "static preview requests no certificate" "$PREVIEW" "cert-manager.io/cluster-issuer"
+assert_not_contains "static preview has no TLS secret" "$PREVIEW" '"secretName":"site-rev-feature-tls"'
+assert_contains "static production requests a certificate" "$ALIASES" '"cert-manager.io/cluster-issuer":"default"'
+assert_contains "static production has a TLS secret" "$ALIASES" '"secretName":"site-tls"'
+
+WEB_PREVIEW="$(eval_preview_objects "$ROOT/apps/example-web/deploy.nix" "example-web-rev-feature" "review.example.com")"
+assert_contains "dockerfile preview host uses rootDomain" "$WEB_PREVIEW" '"host":"example-web-rev-feature.review.example.com"'
+assert_not_contains "dockerfile preview requests no certificate" "$WEB_PREVIEW" "cert-manager.io/cluster-issuer"
+assert_not_contains "dockerfile preview has no TLS block" "$WEB_PREVIEW" '"tls":[{'
+assert_contains "dockerfile production requests a certificate" "$MULTI" '"cert-manager.io/cluster-issuer":"default"'
+assert_contains "dockerfile production has a TLS block" "$MULTI" '"tls":[{'
+
+CORS="$(eval_objects "$ROOT/test/fixtures/static-cors.nix")"
+assert_contains "cors middleware lives in garage" "$CORS" '"kind":"Middleware","name":"catalog-cors","namespace":"garage"'
+assert_contains "cors allows any origin by default" "$CORS" '"accessControlAllowOriginList":["*"]'
+assert_contains "cors default methods" "$CORS" '"accessControlAllowMethods":["GET","HEAD","OPTIONS"]'
+assert_contains "cors default max age" "$CORS" '"accessControlMaxAge":3600'
+assert_contains "cors varies on Origin" "$CORS" '"addVaryHeader":true'
+assert_not_contains "cors default sends no allow-headers" "$CORS" 'accessControlAllowHeaders'
+assert_contains "cors ingress references the middleware" "$CORS" '"traefik.ingress.kubernetes.io/router.middlewares":"garage-catalog-cors@kubernetescrd"'
+assert_contains "staticUpload=false still owns the bucket" "$CORS" '"bucket":"repo.example.com"'
+
+CORS_SSO="$(eval_objects "$ROOT/test/fixtures/static-cors-headers.nix")"
+assert_contains "cors origin list" "$CORS_SSO" '"accessControlAllowOriginList":["https://app.example.com"]'
+assert_contains "cors allow-headers" "$CORS_SSO" '"accessControlAllowHeaders":["Range"]'
+assert_contains "cors max age override" "$CORS_SSO" '"accessControlMaxAge":600'
+assert_contains "cors runs before SSO" "$CORS_SSO" '"garage-assets-cors@kubernetescrd,authelia-authelia@kubernetescrd"'
+
+NO_CORS="$(eval_objects "$ROOT/apps/example-static/deploy.nix")"
+assert_not_contains "static without cors has no cors middleware" "$NO_CORS" '-cors'
+
+PUBLIC="$(eval_objects "$ROOT/test/fixtures/sso-public-paths.nix")"
+PUBLIC_INGRESS="$(jq -c '.[] | select(.kind == "Ingress" and .name == "panel.example.com-public")' <<<"$PUBLIC")"
+MAIN_INGRESS="$(jq -c '.[] | select(.kind == "Ingress" and .name == "panel.example.com")' <<<"$PUBLIC")"
+assert_contains "public paths get their own ingress" "$PUBLIC_INGRESS" '"path":"/public"'
+assert_contains "public ingress routes to the covering component" "$PUBLIC_INGRESS" '"service":{"name":"panel","port":{"number":80}}'
+assert_not_contains "public ingress has no SSO" "$PUBLIC_INGRESS" "authelia"
+assert_not_contains "public ingress requests no second certificate" "$PUBLIC_INGRESS" "cert-manager.io/cluster-issuer"
+assert_contains "public ingress reuses the main TLS secret" "$PUBLIC_INGRESS" '"secretName":"panel.example.com-tls"'
+assert_contains "main ingress keeps SSO" "$MAIN_INGRESS" "authelia-authelia@kubernetescrd"
+assert_not_contains "main ingress does not list the public path" "$MAIN_INGRESS" '"path":"/public"'
+assert_not_contains "no public ingress without publicPaths" "$EXAMPLE" '-public'
 
 echo "All manifest eval tests passed."

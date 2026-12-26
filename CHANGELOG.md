@@ -4,13 +4,21 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `app.sso.publicPaths` for dockerfile apps: path prefixes that bypass SSO, served through a second Ingress without the SSO middleware that shares the main one's certificate.
+- `app.cors` for static apps: a Traefik `headers` Middleware on the primary host's ingress sends CORS headers (default: any origin, `GET`/`HEAD`/`OPTIONS`) and answers preflights before SSO.
+- `app.staticUpload = false` for static apps whose bucket another tool fills: the deploy owns the bucket, key and ingress but uploads nothing.
+
 ### Security
 
 - `deploy.nix` evaluation now rejects any top-level attribute other than `app`, such as `imports` or `kubernetes`, and requires `app.name` to be an RFC 1123 DNS label that is not a system namespace, so a deploy branch cannot emit cluster objects outside the app schema.
+- `ci/deploy.sh` refuses a production deploy unless `CI_COMMIT_BRANCH` equals `CI_DEFAULT_BRANCH`, before it evaluates `deploy.nix`, logs in to a registry, builds or calls the cluster. Job `rules:` are no longer the only guard, so a feature branch that widens them still cannot deploy production. Previews (`PUSH_PREVIEW=1` or a `review/*` environment) still run on merge request branches; a local run off the default branch sets `PUSH_ALLOW_NON_DEFAULT_BRANCH=1`. A tag pipeline has no branch and is refused.
 - `static-nginx` apps now run `docker.io/library/nginx:latest` with `imagePullPolicy: Always`, so a redeploy or pod restart picks up upstream nginx HTTP/2 fixes instead of the image cached on the node.
 
 ### Changed
 
+- Preview (review) deploys no longer request their own Let's Encrypt certificate: their Ingresses carry no `cert-manager.io/cluster-issuer` annotation and no `tls` block, and Traefik serves its default certificate on `websecure`. Each preview branch used to issue a new certificate, and previews alone used up Let's Encrypt's 50 new certificates per registered domain per week. The cluster's default TLSStore should hold a `*.<rootDomain>` wildcard; production and custom-domain deploys still request their own certificate.
 - `static-nginx` apps moved from the pinned `nginx:1.27.4-alpine` image to `docker.io/library/nginx:latest`, which the deploy job pulls for the target platform (`CONTAINER_PLATFORM`) before applying manifests.
 - The `apps/example-web` frontend Dockerfile builds from `nginx:latest` instead of `nginx:1.27-alpine`.
 

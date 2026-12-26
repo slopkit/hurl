@@ -8,6 +8,8 @@ in {
       app = config.app;
       defaultDomain = if app.domain != null then app.domain else "${app.name}.${app.rootDomain}";
       localDev = lib.hasInfix "nip.io" defaultDomain;
+      # Previews use Traefik's default (wildcard) certificate; see route.nix.
+      ownCert = !localDev && !app.preview;
 
       authMiddlewares =
         if !app.sso.enable then [ ]
@@ -15,6 +17,13 @@ in {
           || defaultDomain == "wito.dev" || defaultDomain == "slopkit.dev"
         then [ "authelia-authelia-proto@kubernetescrd" "sso-bridge-authz@kubernetescrd" ]
         else [ "authelia-authelia@kubernetescrd" ];
+
+      # CORS headers on the primary host's ingress (app.cors). The Middleware
+      # lives next to the Ingress in the garage namespace; kubernetescrd
+      # references are <namespace>-<name>. It runs before SSO so a preflight,
+      # which carries no cookies, is answered instead of sent to the login.
+      corsMiddlewares = lib.optional app.cors.enable "garage-${app.name}-cors@kubernetescrd";
+      routerMiddlewares = corsMiddlewares ++ authMiddlewares;
 
       garageBackend = {
         name = "garage";
@@ -25,7 +34,7 @@ in {
         (lib.optionalAttrs localDev {
           "traefik.ingress.kubernetes.io/router.entrypoints" = "web";
         })
-        // (lib.optionalAttrs (!localDev) {
+        // (lib.optionalAttrs ownCert {
           "cert-manager.io/cluster-issuer" = "default";
         })
         // extra;
@@ -50,31 +59,47 @@ in {
         };
       };
 
-      kubernetes.resources.middlewares = mkIf (app.extraDomains != [ ]) {
-        "${app.name}-redirect-primary" = {
-          metadata.namespace = "garage";
-          spec.redirectRegex = {
-            regex = "^https?://[^/]+(.*)";
-            replacement = if localDev then "http://${defaultDomain}$1" else "https://${defaultDomain}$1";
-            permanent = true;
+      kubernetes.resources.middlewares = lib.mkMerge [
+        (mkIf app.cors.enable {
+          "${app.name}-cors" = {
+            metadata.namespace = "garage";
+            spec.headers = {
+              accessControlAllowOriginList = app.cors.allowOrigins;
+              accessControlAllowMethods = app.cors.allowMethods;
+              accessControlMaxAge = app.cors.maxAge;
+              # Caches must not serve one origin's answer to another.
+              addVaryHeader = true;
+            } // lib.optionalAttrs (app.cors.allowHeaders != [ ]) {
+              accessControlAllowHeaders = app.cors.allowHeaders;
+            };
           };
-        };
-      };
+        })
+        (mkIf (app.extraDomains != [ ]) {
+          "${app.name}-redirect-primary" = {
+            metadata.namespace = "garage";
+            spec.redirectRegex = {
+              regex = "^https?://[^/]+(.*)";
+              replacement = if localDev then "http://${defaultDomain}$1" else "https://${defaultDomain}$1";
+              permanent = true;
+            };
+          };
+        })
+      ];
 
       kubernetes.resources.ingresses = {
         ${app.name} = {
           metadata = {
             namespace = "garage";
             annotations = ingressAnnotations (
-              lib.optionalAttrs (authMiddlewares != [ ]) {
+              lib.optionalAttrs (routerMiddlewares != [ ]) {
                 "traefik.ingress.kubernetes.io/router.middlewares" =
-                  lib.concatStringsSep "," authMiddlewares;
+                  lib.concatStringsSep "," routerMiddlewares;
               }
             );
           };
           spec = {
             ingressClassName = "traefik";
-            tls = lib.optionals (!localDev) [{
+            tls = lib.optionals ownCert [{
               hosts = [ defaultDomain ];
               secretName = "${app.name}-tls";
             }];
@@ -100,7 +125,7 @@ in {
           };
           spec = {
             ingressClassName = "traefik";
-            tls = lib.optionals (!localDev) [{
+            tls = lib.optionals ownCert [{
               hosts = app.extraDomains;
               secretName = "${app.name}-aliases-tls";
             }];
