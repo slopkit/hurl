@@ -168,7 +168,9 @@ chmod +x "$WORKDIR/bin/nix" "$WORKDIR/bin/podman" "$WORKDIR/bin/docker" \
 set +e
 (
   cd "$ROOT"
-  PATH="$WORKDIR/bin:$PATH" bash ci/deploy.sh "$KUBE_FIXTURE" \
+  # Bypass the deploy branch guard so the check reaches deploy validation.
+  PUSH_ALLOW_NON_DEFAULT_BRANCH=1 PATH="$WORKDIR/bin:$PATH" \
+    bash ci/deploy.sh "$KUBE_FIXTURE" \
     >"$WORKDIR/deploy.out" 2>"$WORKDIR/deploy.err"
 )
 rc=$?
