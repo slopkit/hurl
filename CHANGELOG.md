@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Security
 
+- `deploy.nix` evaluation now rejects any top-level attribute other than `app`, such as `imports` or `kubernetes`, and requires `app.name` to be an RFC 1123 DNS label that is not a system namespace, so a deploy branch cannot emit cluster objects outside the app schema.
 - `static-nginx` apps now run `docker.io/library/nginx:latest` with `imagePullPolicy: Always`, so a redeploy or pod restart picks up upstream nginx HTTP/2 fixes instead of the image cached on the node.
 
 ### Changed
