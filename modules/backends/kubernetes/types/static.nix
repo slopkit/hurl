@@ -23,7 +23,9 @@ in {
       # references are <namespace>-<name>. It runs before SSO so a preflight,
       # which carries no cookies, is answered instead of sent to the login.
       corsMiddlewares = lib.optional app.cors.enable "garage-${app.name}-cors@kubernetescrd";
-      routerMiddlewares = corsMiddlewares ++ authMiddlewares;
+      # The bucket serves files as they are, so Traefik compresses them.
+      compressMiddleware = "garage-${app.name}-compress@kubernetescrd";
+      routerMiddlewares = corsMiddlewares ++ authMiddlewares ++ [ compressMiddleware ];
 
       garageBackend = {
         name = "garage";
@@ -60,6 +62,26 @@ in {
       };
 
       kubernetes.resources.middlewares = lib.mkMerge [
+        {
+          "${app.name}-compress" = {
+            metadata.namespace = "garage";
+            # Text only: a listed type is never one that browsers ask for in
+            # ranges, as they do for video.
+            spec.compress.includedContentTypes = [
+              "text/html"
+              "text/css"
+              "text/plain"
+              "text/markdown"
+              "text/javascript"
+              "text/xml"
+              "application/javascript"
+              "application/json"
+              "application/manifest+json"
+              "application/xml"
+              "image/svg+xml"
+            ];
+          };
+        }
         (mkIf app.cors.enable {
           "${app.name}-cors" = {
             metadata.namespace = "garage";
@@ -90,12 +112,10 @@ in {
         ${app.name} = {
           metadata = {
             namespace = "garage";
-            annotations = ingressAnnotations (
-              lib.optionalAttrs (routerMiddlewares != [ ]) {
-                "traefik.ingress.kubernetes.io/router.middlewares" =
-                  lib.concatStringsSep "," routerMiddlewares;
-              }
-            );
+            annotations = ingressAnnotations {
+              "traefik.ingress.kubernetes.io/router.middlewares" =
+                lib.concatStringsSep "," routerMiddlewares;
+            };
           };
           spec = {
             ingressClassName = "traefik";

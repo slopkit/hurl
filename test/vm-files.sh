@@ -7,6 +7,9 @@ if [ -z "${VM_TEST_SHELL:-}" ]; then
   exec env VM_TEST_SHELL=1 nix shell nixpkgs#dpkg nixpkgs#gnupg nixpkgs#jq -c bash "$0" "$@"
 fi
 
+# On the default branch, CI has the real key and refuses a throwaway one.
+unset CRAM_RELEASE_KEY CI_DEFAULT_BRANCH CI_COMMIT_BRANCH
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FIXTURES="$ROOT/test/fixtures"
 work="$(mktemp -d)"
