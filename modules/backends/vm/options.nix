@@ -76,10 +76,9 @@ in
     };
 
     baseUrl = mkOption {
-      type = types.nullOr types.str;
-      default = null;
+      type = types.str;
       example = "https://rig.slopkit.dev/vm";
-      description = "Public URL of the directory the generated files are served from. links.json needs it";
+      description = "Public URL of the directory the generated files are served from. VMs update from `<baseUrl>/apt`";
     };
 
     awsTemplateUrl = mkOption {
@@ -113,7 +112,7 @@ in
     autoUpdate = mkOption {
       type = types.bool;
       default = true;
-      description = "Check for a new image or Cram release every day and restart on it";
+      description = "Install new images, Cram releases and versions of the VM setup every day";
     };
 
     secrets = mkOption {
@@ -122,10 +121,21 @@ in
       description = "How the VM fills each `variables.NAME` the file refers to";
     };
 
+    packages = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      example = [ "fonts-dejavu-core" ];
+      description = "Debian packages the app needs on the VM";
+    };
+
     setup = mkOption {
       type = types.lines;
       default = "";
-      description = "POSIX shell run as root before the services start. Runs again on every reinstall";
+      description = ''
+        POSIX shell run as root before the services start, and again on every
+        package upgrade. It runs inside dpkg, so it cannot use apt: list
+        packages in `packages`
+      '';
     };
 
     nextSteps = mkOption {

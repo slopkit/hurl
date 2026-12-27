@@ -18,6 +18,8 @@
     };
     vm = {
       title = "Reports";
+      baseUrl = "https://reports.example.com/vm";
+      packages = [ "fonts-dejavu-core" ];
       secrets.REPORTS_TOKEN = {
         from = "generate";
         description = "Write token";

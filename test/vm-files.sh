@@ -3,6 +3,10 @@
 # test/vm-install.sh boots them in a real VM.
 set -euo pipefail
 
+if [ -z "${VM_TEST_SHELL:-}" ]; then
+  exec env VM_TEST_SHELL=1 nix shell nixpkgs#dpkg nixpkgs#gnupg nixpkgs#jq -c bash "$0" "$@"
+fi
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FIXTURES="$ROOT/test/fixtures"
 work="$(mktemp -d)"
@@ -28,29 +32,52 @@ bash "$ROOT/ci/vm-files.sh" "$FIXTURES/vm-container.nix" "$work/container" >/dev
 bash "$ROOT/ci/vm-files.sh" "$FIXTURES/vm-cram.nix" "$work/cram" >/dev/null
 
 for dir in container cram; do
+  dpkg-deb --raw-extract "$work/$dir"/apt/*.deb "$work/$dir/package"
+  for script in DEBIAN/postinst DEBIAN/prerm DEBIAN/postrm usr/sbin/slopkit-install usr/sbin/slopkit-update; do
+    sh -n "$work/$dir/package/$script" || fail "$dir $script does not parse"
+  done
   sh -n "$work/$dir/install.sh" || fail "$dir install.sh does not parse"
   bash -n "$work/$dir/linode.sh" || fail "$dir linode.sh does not parse"
   bash -n "$work/$dir/gcp.sh" || fail "$dir gcp.sh does not parse"
 done
 echo "ok: scripts parse"
 
-install="$work/container/install.sh"
-assert_contains "privileged container" "$install" "PodmanArgs=--stop-timeout=120 --privileged --network-alias=api"
-assert_contains "container port stays on loopback" "$install" "PublishPort=127.0.0.1:20080:80"
-assert_contains "volume" "$install" "Volume=slopkit-api:/data"
+units="$work/container/package/usr/share/containers/systemd"
+install="$work/container/package/usr/sbin/slopkit-install"
+assert_contains "privileged container" "$units/slopkit-api.container" "PodmanArgs=--stop-timeout=120 --privileged --network-alias=api"
+assert_contains "container port stays on loopback" "$units/slopkit-api.container" "PublishPort=127.0.0.1:20080:80"
+assert_contains "volume" "$units/slopkit-api.container" "Volume=slopkit-api:/data"
 assert_contains "prefix route" "$install" "@route0 path /api /api/*"
 assert_contains "generated secret" "$install" "generate API_TOKEN"
 assert_contains "asked secret" "$install" "ask SMTP_PASSWORD 'Password of the mail account' required"
 assert_contains "secret inside a value" "$install" 'env_raw SMTP smtp://notes:"$secret_SMTP_PASSWORD"@mail.example.com'
 assert_contains "public address" "$install" 'env_raw PUBLIC_URL https://"$host"'
 
-install="$work/cram/install.sh"
+install="$work/cram/package/usr/sbin/slopkit-install"
 assert_contains "cram channel" "$install" "https://reports.example.com/.well-known/cram/channels/stable"
-assert_contains "cram arguments are escaped for systemd" "$install" 'ExecStart=/usr/local/bin/reports "serve" "--title" "100%% of $$HOME"'
+assert_contains "cram arguments are escaped for systemd" "$work/cram/package/usr/lib/systemd/system/slopkit-reports.service" 'ExecStart=/usr/local/bin/reports "serve" "--title" "100%% of $$HOME"'
 assert_contains "cram env is quoted for systemd" "$install" 'env_quoted TOKENS '\''main='\''"$secret_REPORTS_TOKEN"'
-assert_contains "cram update" "$install" "update_cram slopkit-reports reports ''"
-assert_contains "container update" "$work/container/install.sh" \
+assert_contains "cram update" "$work/cram/package/usr/sbin/slopkit-update" "update_cram slopkit-reports reports ''"
+assert_contains "container update" "$work/container/package/usr/sbin/slopkit-update" \
   "update_container slopkit-web docker.io/library/nginx:alpine http://127.0.0.1:20081/"
+
+assert_contains "package dependencies" "$work/cram/package/DEBIAN/control" "unattended-upgrades, fonts-dejavu-core"
+assert_contains "repository" "$work/cram/install.sh" "signed-by=/usr/share/keyrings/slopkit.gpg] https://reports.example.com/vm/apt ./"
+
+# A machine that installed keeps trusting one key, so another one must fail here.
+bash "$ROOT/test/vm-key.sh" "$work/ours.sec" "$work/vm-keyring.gpg"
+bash "$ROOT/test/vm-key.sh" "$work/foreign.sec" "$work/foreign.gpg"
+cp "$FIXTURES/vm-container.nix" "$work/vm.nix"
+CRAM_RELEASE_KEY="$work/ours.sec" bash "$ROOT/ci/vm-files.sh" "$work/vm.nix" "$work/signed" >/dev/null
+gpgv --quiet --keyring "$work/vm-keyring.gpg" "$work/signed/apt/InRelease" 2>/dev/null || fail "the index is not signed with CRAM_RELEASE_KEY"
+assert_contains "the VM gets the keyring" "$work/signed/install.sh" "$(base64 -w0 <"$work/vm-keyring.gpg")"
+if CRAM_RELEASE_KEY="$work/foreign.sec" bash "$ROOT/ci/vm-files.sh" "$work/vm.nix" "$work/signed" >/dev/null 2>&1; then
+  fail "signed with a key that the keyring does not have"
+fi
+if CI_DEFAULT_BRANCH=main CI_COMMIT_BRANCH=main bash "$ROOT/ci/vm-files.sh" "$work/vm.nix" "$work/signed" >/dev/null 2>&1; then
+  fail "signed with a throwaway key on the default branch"
+fi
+echo "ok: signs with the published key only"
 
 # Values reach a systemd EnvironmentFile and a podman env file unchanged.
 sed -n '/^env_raw()/p; /^env_quoted()/p' "$install" >"$work/env.sh"
@@ -92,12 +119,12 @@ jq -e '.parameters.smtpPassword.type == "securestring"' "$work/container/azure.j
 jq -e '[.. | strings | select(startswith("[") and (endswith("]") | not))] == []' "$work/container/azure.json" >/dev/null || fail "azure literal read as an expression"
 assert_eq "azure link" "$(jq -r .azure "$work/container/links.json")" \
   "https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fnotes.example.com%2Fvm%2Fazure.json"
-assert_eq "no links without a base URL" "$(cat "$work/cram/links.json")" "{}"
+assert_eq "no launch links that need an account" "$(jq -r '.aws, .linode' "$work/cram/links.json")" $'null\nnull'
 assert_contains "stackscript field" "$work/container/linode.sh" '<UDF name="smtp_password" label="Password of the mail account" />'
 
 expect_refusal() {
   local label="$1" body="$2" want="$3" output
-  printf '{ variables, ... }: { app = { name = "x"; type = "dockerfile"; build.image = "i"; vm.title = "X"; } // (%s); }\n' "$body" >"$work/bad.nix"
+  printf '{ variables, ... }: { app = { name = "x"; type = "dockerfile"; build.image = "i"; vm = { title = "X"; baseUrl = "https://x.example.com/vm"; }; } // (%s); }\n' "$body" >"$work/bad.nix"
   if output="$(bash "$ROOT/ci/vm-files.sh" "$work/bad.nix" "$work/bad" 2>&1)"; then
     fail "$label: should have been refused"
   fi
@@ -111,8 +138,9 @@ expect_refusal "static apps" '{ type = "static"; }' 'app.type must be "dockerfil
 expect_refusal "a fixed domain" '{ domain = "x.example.com"; }' "whoever deploys it picks the address"
 expect_refusal "a missing image" '{ build = { }; }' "needs an image or a cram release"
 expect_refusal "an undeclared secret" '{ env.A = variables.SOME_TOKEN; }' "variables.SOME_TOKEN has no app.vm.secrets.SOME_TOKEN"
-expect_refusal "an unused secret" '{ vm = { title = "X"; secrets.OLD = { from = "generate"; description = "d"; }; }; }' "app.vm.secrets.OLD is not used"
+expect_refusal "an unused secret" '{ vm = { title = "X"; baseUrl = "https://x.example.com/vm"; secrets.OLD = { from = "generate"; description = "d"; }; }; }' "app.vm.secrets.OLD is not used"
 expect_refusal "a cram port Caddy needs" '{ components.a = { cram.domain = "x"; port = 443; }; }' "cannot use port 80 or 443"
+expect_refusal "apt in setup" '{ vm = { title = "X"; baseUrl = "https://x.example.com/vm"; setup = "apt-get install -y jq"; }; }' "list packages in app.vm.packages"
 
 # app.vm belongs to the VM backend: a cluster deploy.nix that sets it fails.
 if nix eval --impure --raw --expr "((builtins.getFlake \"$ROOT\").lib.x86_64-linux.mkAppEval { deployNix = $FIXTURES/vm-cram.nix; }).config.kubernetes.result" >/dev/null 2>&1; then
