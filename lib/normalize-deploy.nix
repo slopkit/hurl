@@ -105,15 +105,18 @@ let
   listVariableRefs = deployNix:
     extractVariableReferences (builtins.readFile (deployPath deployNix));
 
-  callDeploy = deployNix:
+  # `valueOf` gives each `variables.NAME` its value.
+  callDeployWith = valueOf: deployNix:
     validateDeploy deployNix (evalDeploy deployNix {
       variables = lib.listToAttrs (
         map (name: {
           inherit name;
-          value = builtins.getEnv name;
+          value = valueOf name;
         }) (listVariableRefs deployNix)
       );
     });
+
+  callDeploy = callDeployWith builtins.getEnv;
 
   listDeployApp = deployNix:
     let
@@ -134,5 +137,5 @@ let
       buildPackages = (evaluated.build or { }).packages or [ "bun" ];
     };
 in {
-  inherit listVariableRefs callDeploy listDeployApp;
+  inherit listVariableRefs callDeploy callDeployWith listDeployApp;
 }

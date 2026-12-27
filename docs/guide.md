@@ -175,6 +175,89 @@ Deploy target (pick one in the consuming project):
 
 See the [deploy component page](https://gitlab.techtailors.net/explore/catalog/slopkit/push) for all inputs.
 
+## One-VM installs
+
+For a product other people run on their own VM. Describe the public setup in a
+file next to `deploy.nix`, usually `vm.nix`: `deploy.nix` tends to hold your own
+domains and tenants.
+
+```nix
+{ variables, ... }:
+{
+  app = {
+    name = "notes";
+    type = "dockerfile";
+    components.notes = {
+      image = "registry.example.com/notes:latest";   # must be public
+      healthPath = "/healthz";
+      storage.enable = true;
+      env = {
+        ADMIN_TOKEN = variables.ADMIN_TOKEN;
+        PUBLIC_URL = "https://${variables.SLOPKIT_HOST}";
+      };
+    };
+    vm = {
+      title = "Notes";
+      baseUrl = "https://notes.example.com/vm";
+      secrets.ADMIN_TOKEN = { from = "generate"; description = "Admin token"; };
+      nextSteps = "Open https://@HOST@ and sign in with the token.";
+    };
+  };
+}
+```
+
+```console
+$ nix run "git+https://gitlab.techtailors.net/slopkit/push#vm-files" -- vm.nix dist/vm
+```
+
+| File | Use |
+|---|---|
+| `install.sh` | `curl -fsSL <url> \| sudo sh` on any Ubuntu 24.04+ or Debian 13+ x86_64 VM |
+| `cloud-init.yaml` | paste as user data: DigitalOcean, Hetzner, Scaleway, Vultr and others |
+| `aws.json` | CloudFormation template. A launch link needs a copy in S3: set `vm.awsTemplateUrl` |
+| `azure.json` | ARM template for the "Deploy to Azure" link |
+| `gcp.sh` | creates the VM from Google Cloud Shell |
+| `linode.sh` | StackScript. A launch link needs its id: set `vm.linodeStackScriptId` |
+| `links.json` | the launch links and file URLs that exist for this app |
+
+A static site on Push can publish them. Push sets `PUSH_FLAKE` for the build,
+and the Azure portal reads its template from the browser, so it needs CORS:
+
+```nix
+build.command = "bun run build && bash \"$PUSH_FLAKE/ci/vm-files.sh\" vm.nix dist/vm";
+staticRoot = "dist";
+cors.enable = true;
+```
+
+**What runs.** Each component is a Podman unit (`image`) or, with
+`cram = { domain, channel, args }`, a Cram binary as a sandboxed systemd
+service, which must listen on `127.0.0.1` and its `port`. Only Caddy is
+reachable from outside. It gets a Let's Encrypt certificate for the domain, or a
+short-lived one for the bare IPv4 address. New images and Cram releases are
+picked up daily unless `vm.autoUpdate = false`.
+
+**Secrets.** `variables.NAME` is filled on the VM, not in CI. `vm.secrets.NAME`
+says how: `from = "generate"` makes a random value there; `from = "ask"` asks
+the person deploying, through a template parameter, an empty field in
+`cloud-init.yaml`, or the terminal. `variables.SLOPKIT_HOST` is the VM's domain
+or IP and needs no entry. Values live in `/etc/slopkit/secrets/`, readable by
+root only. An asked value also stays in the VM's user data, which the cloud
+account can read.
+
+**Reinstalling.** `sudo slopkit-install` (or the same `curl` line) keeps secrets
+and data. `sudo SLOPKIT_HOST=notes.example.com slopkit-install` moves the VM to
+a domain; `SLOPKIT_TLS=internal` uses a self-signed certificate on a private
+network.
+
+**Limits.** One app per VM, and no `postgres`, `objectStorage`, `sso`,
+`replicas`, `resources`, `extraPorts` or static apps: setting one is an error.
+AWS takes 16 KB of user data, so keep `vm.setup` short. The templates are linted
+and the install is tested in local VMs; no template has been launched on a real
+cloud account yet.
+
+`test/vm-install.sh <vm.nix> [path]` boots a stock Ubuntu image with the
+generated cloud-init in KVM and checks HTTPS, a second install and a reboot.
+
 ## Local development
 
 Requires [devenv](https://devenv.sh/) (`direnv allow`). Run end-to-end tests with `./test/e2e.sh`.

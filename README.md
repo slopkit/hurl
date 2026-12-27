@@ -37,6 +37,10 @@ Pushes to the default branch deploy to production; merge requests deploy a previ
 
 [apps/](apps/) holds example Dockerfile, static and data apps.
 
+## Give people a one-VM install
+
+The same app format can describe a product that others run themselves. Hurl generates an install script, a cloud-init file and cloud console templates from it: [One-VM installs](docs/guide.md#one-vm-installs).
+
 ## Develop
 
 Requires [devenv](https://devenv.sh/). `./test/e2e.sh` runs the end-to-end tests.

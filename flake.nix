@@ -35,6 +35,19 @@
 
       mkAppPackage = args: (mkAppEval args).config.kubernetes.result;
 
+      # The files that run an app on one VM, by name (modules/backends/vm).
+      mkVmFiles = deployNix:
+        let
+          placeholders = import ./modules/backends/vm/placeholders.nix { inherit lib; };
+        in
+        (lib.evalModules {
+          modules = [
+            ./modules/app.nix
+            ./modules/backends/vm
+            (deployLib.callDeployWith placeholders.mark deployNix)
+          ];
+        }).config.vm.files;
+
       appPackages = {
         example = mkAppPackage { deployNix = ./apps/example/deploy.nix; };
         example-static = mkAppPackage { deployNix = ./apps/example-static/deploy.nix; };
@@ -52,10 +65,16 @@
         inherit (server-vm.packages.${system}) server-vm-image server-vm-local;
         # SlopKit Push: podman container that deploys apps to a running server.
         push-image = pushImage;
+        # `nix run <push>#vm-files -- vm.nix <output directory>`
+        vm-files = pkgs.writeShellApplication {
+          name = "vm-files";
+          runtimeInputs = [ pkgs.jq ];
+          text = ''PUSH_FLAKE=${self} exec bash ${./ci/vm-files.sh} "$@"'';
+        };
       };
 
       lib.${system} = {
-        inherit mkAppEval mkAppPackage;
+        inherit mkAppEval mkAppPackage mkVmFiles;
         inherit (deployLib) listDeployApp;
         mkDeployNix = deployNix: mkAppPackage { inherit deployNix; };
 
