@@ -30,7 +30,10 @@ let
   secretType = types.submodule {
     options = {
       from = mkOption {
-        type = types.enum [ "generate" "ask" ];
+        type = types.enum [
+          "generate"
+          "ask"
+        ];
         description = ''
           `generate`: 32 random bytes in hex, made on the VM at install time.
           `ask`: the person deploying gives the value.
@@ -49,18 +52,21 @@ let
       };
     };
   };
-in {
+in
+{
   options.app.components = mkOption {
-    type = types.attrsOf (types.submodule {
-      options.cram = mkOption {
-        type = types.nullOr cramType;
-        default = null;
-        description = ''
-          Run a Cram binary as a systemd service instead of a container. It
-          must listen on 127.0.0.1 and the component's `port`.
-        '';
-      };
-    });
+    type = types.attrsOf (
+      types.submodule {
+        options.cram = mkOption {
+          type = types.nullOr cramType;
+          default = null;
+          description = ''
+            Run a Cram binary as a systemd service instead of a container. It
+            must listen on 127.0.0.1 and the component's `port`.
+          '';
+        };
+      }
+    );
   };
 
   options.app.vm = {
@@ -89,7 +95,11 @@ in {
     };
 
     memoryGb = mkOption {
-      type = types.enum [ 2 4 8 ];
+      type = types.enum [
+        2
+        4
+        8
+      ];
       default = 4;
       description = "Memory of the VM the cloud templates pick by default";
     };

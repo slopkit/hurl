@@ -6,7 +6,11 @@
     components.reports = {
       cram = {
         domain = "reports.example.com";
-        args = [ "serve" "--title" "100% of $HOME" ];
+        args = [
+          "serve"
+          "--title"
+          "100% of $HOME"
+        ];
       };
       port = 7430;
       storage.enable = true;
@@ -14,7 +18,10 @@
     };
     vm = {
       title = "Reports";
-      secrets.REPORTS_TOKEN = { from = "generate"; description = "Write token"; };
+      secrets.REPORTS_TOKEN = {
+        from = "generate";
+        description = "Write token";
+      };
     };
   };
 }

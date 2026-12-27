@@ -77,7 +77,7 @@ aws_user_data() {
       else $host | @base64 end' "$work/container/aws.json"
 }
 aws_user_data notes.example.com "it's" >"$work/aws-user-data"
-cmp <(cat "$work/gcp-user-data") <(cat "$work/aws-user-data") || fail "gcp.sh and aws.json build different user data"
+[ "$(cat "$work/gcp-user-data")" = "$(cat "$work/aws-user-data")" ] || fail "gcp.sh and aws.json build different user data"
 echo "ok: clouds agree on the user data"
 [ "$(wc -c <"$work/aws-user-data")" -lt 16384 ] || fail "user data is over the 16 KB AWS takes"
 assert_eq "user data is cloud-config" "$(head -n 1 "$work/gcp-user-data")" "#cloud-config"

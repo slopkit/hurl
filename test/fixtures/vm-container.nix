@@ -26,8 +26,14 @@
       title = "Notes";
       baseUrl = "https://notes.example.com/vm";
       secrets = {
-        API_TOKEN = { from = "generate"; description = "API token"; };
-        SMTP_PASSWORD = { from = "ask"; description = "Password of the mail account"; };
+        API_TOKEN = {
+          from = "generate";
+          description = "API token";
+        };
+        SMTP_PASSWORD = {
+          from = "ask";
+          description = "Password of the mail account";
+        };
       };
       nextSteps = "Open https://@HOST@/api";
     };

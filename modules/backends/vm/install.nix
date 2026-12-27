@@ -1,8 +1,17 @@
 # The install script: POSIX sh, run as root on the VM, safe to run again.
-{ lib, placeholders, spec }:
+{
+  lib,
+  placeholders,
+  spec,
+}:
 
 let
-  inherit (lib) escapeShellArg concatMapStrings concatMapStringsSep optionalString;
+  inherit (lib)
+    escapeShellArg
+    concatMapStrings
+    concatMapStringsSep
+    optionalString
+    ;
 
   names = lib.attrNames spec.components;
   containers = lib.filter (n: spec.components.${n}.cram == null) names;
@@ -12,27 +21,45 @@ let
 
   # Loopback port Caddy forwards to. A container's own port is free to clash
   # with another one's, so each gets a host port of its own.
-  hostPort = name:
-    let c = spec.components.${name}; in
-    if c.cram != null then c.port
-    else 20080 + lib.lists.findFirstIndex (n: n == name) 0 containers;
+  hostPort =
+    name:
+    let
+      c = spec.components.${name};
+    in
+    if c.cram != null then c.port else 20080 + lib.lists.findFirstIndex (n: n == name) 0 containers;
 
-  shellValue = value:
-    let parts = placeholders.parts value; in
-    if parts == [ ] then "''"
-    else lib.concatStrings (map (p:
-      if lib.isString p then escapeShellArg p
-      else if p.variable == placeholders.hostVariable then "\"$host\""
-      else "\"$secret_${p.variable}\"") parts);
+  shellValue =
+    value:
+    let
+      parts = placeholders.parts value;
+    in
+    if parts == [ ] then
+      "''"
+    else
+      lib.concatStrings (
+        map (
+          p:
+          if lib.isString p then
+            escapeShellArg p
+          else if p.variable == placeholders.hostVariable then
+            "\"$host\""
+          else
+            "\"$secret_${p.variable}\""
+        ) parts
+      );
 
   # Podman reads an env file raw, systemd unquotes it.
-  envFile = name:
+  envFile =
+    name:
     let
       c = spec.components.${name};
       writer = if c.cram == null then "env_raw" else "env_quoted";
-    in ''
+    in
+    ''
       {
-      ${concatMapStrings (var: "  ${writer} ${var} ${shellValue c.env.${var}}\n") (lib.attrNames c.env)}  :
+      ${
+        concatMapStrings (var: "  ${writer} ${var} ${shellValue c.env.${var}}\n") (lib.attrNames c.env)
+      }  :
       } | private "$etc/env/${name}.env"
     '';
 
@@ -42,16 +69,20 @@ let
     SLOPKIT_EOF
   '';
 
-  containerUnit = name:
+  containerUnit =
+    name:
     let
       c = spec.components.${name};
       grace = c.deploy.terminationGracePeriodSeconds;
       # Quadlet's StopTimeout= and NetworkAlias= need a newer Podman than
       # Ubuntu 24.04 has, and an unknown key drops the whole unit.
-      args = [ "--stop-timeout=${toString grace}" ]
-        ++ lib.optional c.privileged "--privileged"
-        ++ lib.optional (lib.length containers > 1) "--network-alias=${name}";
-    in ''
+      args = [
+        "--stop-timeout=${toString grace}"
+      ]
+      ++ lib.optional c.privileged "--privileged"
+      ++ lib.optional (lib.length containers > 1) "--network-alias=${name}";
+    in
+    ''
       [Unit]
       Description=${spec.title}: ${name}
       Wants=network-online.target
@@ -60,7 +91,9 @@ let
       [Container]
       ContainerName=${unit name}
       Image=${c.image}
-      ${optionalString spec.autoUpdate "AutoUpdate=registry\n"}Network=${if lib.length containers > 1 then "slopkit.network" else "podman"}
+      ${optionalString spec.autoUpdate "AutoUpdate=registry\n"}Network=${
+        if lib.length containers > 1 then "slopkit.network" else "podman"
+      }
       PublishPort=127.0.0.1:${toString (hostPort name)}:${toString c.port}
       EnvironmentFile=/etc/slopkit/env/${name}.env
       ${optionalString c.storage.enable "Volume=${unit name}:${c.storage.path}\n"}PodmanArgs=${lib.concatStringsSep " " args}
@@ -77,12 +110,14 @@ let
 
   # A fixed user, not DynamicUser=: newer systemd mounts a dynamic user's state
   # noexec, and Cram unpacks the app into its home and runs it from there.
-  cramUnit = name:
+  cramUnit =
+    name:
     let
       c = spec.components.${name};
       state = unit name;
       quote = arg: "\"${lib.replaceStrings [ "\\" "\"" "%" "$" ] [ "\\\\" "\\\"" "%%" "$$" ] arg}\"";
-    in ''
+    in
+    ''
       [Unit]
       Description=${spec.title}: ${name}
       Wants=network-online.target
@@ -117,8 +152,12 @@ let
     [ "$old" = "$(sha256sum /usr/local/bin/${name})" ] || systemctl restart ${unit name}
   '';
 
-  installCram = name:
-    let c = spec.components.${name}; in ''
+  installCram =
+    name:
+    let
+      c = spec.components.${name};
+    in
+    ''
       if [ ! -x /usr/local/bin/${name} ]; then
         say "downloading ${name}"
         url=$(curl -fsSL --retry 5 ${escapeShellArg "https://${c.cram.domain}/.well-known/cram/channels/${c.cram.channel}"} | head -n 1 | tr -d '\r')
@@ -155,25 +194,35 @@ let
     '';
 
   # Longest prefix first, as an Ingress matches them.
-  routes = lib.sort (a: b: lib.stringLength a.prefix > lib.stringLength b.prefix)
-    (lib.concatMap (name: map (prefix: { inherit name prefix; }) spec.components.${name}.prefix) names);
+  routes = lib.sort (a: b: lib.stringLength a.prefix > lib.stringLength b.prefix) (
+    lib.concatMap (name: map (prefix: { inherit name prefix; }) spec.components.${name}.prefix) names
+  );
 
-  route = i: { name, prefix }:
+  route =
+    i:
+    { name, prefix }:
     let
       p = lib.removeSuffix "/" prefix;
       target = "reverse_proxy 127.0.0.1:${toString (hostPort name)}";
     in
-    if p == "" then "  handle {\n    ${target}\n  }\n"
-    else "  @route${toString i} path ${p} ${p}/*\n  handle @route${toString i} {\n    ${target}\n  }\n";
+    if p == "" then
+      "  handle {\n    ${target}\n  }\n"
+    else
+      "  @route${toString i} path ${p} ${p}/*\n  handle @route${toString i} {\n    ${target}\n  }\n";
 
   health = lib.filter (n: spec.components.${n}.healthPath != null) names;
 
   generated = lib.filter (n: spec.secrets.${n}.from == "generate") (lib.attrNames spec.secrets);
 
-  secretLine = name:
-    let s = spec.secrets.${name}; in
-    if s.from == "generate" then "generate ${name}\n"
-    else "ask ${name} ${escapeShellArg s.description} ${if s.optional then "optional" else "required"}\n";
+  secretLine =
+    name:
+    let
+      s = spec.secrets.${name};
+    in
+    if s.from == "generate" then
+      "generate ${name}\n"
+    else
+      "ask ${name} ${escapeShellArg s.description} ${if s.optional then "optional" else "required"}\n";
 
   text = ''
     #!/bin/sh
@@ -308,11 +357,15 @@ let
       [Install]
       WantedBy=multi-user.target
     ''}
-    ${optionalString (lib.length containers > 1) (heredoc "/etc/containers/systemd/slopkit.network" ''
-      [Network]
-      NetworkName=slopkit
-    '')}
-    ${concatMapStrings (n: heredoc "/etc/containers/systemd/${unit n}.container" (containerUnit n)) containers}
+    ${optionalString (lib.length containers > 1) (
+      heredoc "/etc/containers/systemd/slopkit.network" ''
+        [Network]
+        NetworkName=slopkit
+      ''
+    )}
+    ${concatMapStrings (
+      n: heredoc "/etc/containers/systemd/${unit n}.container" (containerUnit n)
+    ) containers}
     if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
       ufw allow 80/tcp >/dev/null
       ufw allow 443/tcp >/dev/null
@@ -335,8 +388,10 @@ let
     say "starting"
     systemctl daemon-reload
     ${optionalString spec.autoUpdate "systemctl enable -q --now podman-auto-update.timer\n"}${
-      concatMapStrings (n: "systemctl enable -q ${unit n}.service${optionalString spec.autoUpdate " ${unit n}-update.timer"}\n${
-        optionalString spec.autoUpdate "systemctl start ${unit n}-update.timer\n"}") crams
+      concatMapStrings (
+        n:
+        "systemctl enable -q ${unit n}.service${optionalString spec.autoUpdate " ${unit n}-update.timer"}\n${optionalString spec.autoUpdate "systemctl start ${unit n}-update.timer\n"}"
+      ) crams
     }systemctl restart ${concatMapStringsSep " " (n: "${unit n}.service") names} slopkit-caddy.service
 
     # healthy NAME URL
@@ -348,10 +403,19 @@ let
         sleep 3
       done
     }
-    ${concatMapStrings (n: "healthy ${n} http://127.0.0.1:${toString (hostPort n)}${spec.components.${n}.healthPath}\n") health}
+    ${concatMapStrings (
+      n: "healthy ${n} http://127.0.0.1:${toString (hostPort n)}${spec.components.${n}.healthPath}\n"
+    ) health}
     {
       printf '\n%s: https://%s\n' ${escapeShellArg spec.title} "$host"
-      ${concatMapStrings (n: "printf '%s: sudo cat %s\\n' ${escapeShellArg spec.secrets.${n}.description} /etc/slopkit/secrets/${n}\n  ") generated}sed "s/@HOST@/$host/g" <<'SLOPKIT_EOF'
+      ${
+        concatMapStrings (
+          n:
+          "printf '%s: sudo cat %s\\n' ${
+            escapeShellArg spec.secrets.${n}.description
+          } /etc/slopkit/secrets/${n}\n  "
+        ) generated
+      }sed "s/@HOST@/$host/g" <<'SLOPKIT_EOF'
     ${spec.nextSteps}
     SLOPKIT_EOF
     } >"$etc/motd"
