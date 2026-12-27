@@ -1,5 +1,7 @@
 # Hurl
 
+[![AI:X, written by AI](https://img.shields.io/badge/AI-EXECUTE-grey?style=flat&logoSize=auto&labelColor=13171f)](https://wito.dev/blog/my-ai-philosophy)
+
 Hurl deploys a web app to a k3s cluster from one `deploy.nix` file and a GitLab CI/CD component.
 
 [![Hurl: hurl the slop at production](https://hurl.slopkit.dev/og-image.png)](https://hurl.slopkit.dev/)
