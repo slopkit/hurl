@@ -226,7 +226,7 @@ and the Azure portal reads its template from the browser, so it needs CORS:
 
 ```nix
 # Before the install, so no npm package runs while the key is there.
-build.command = "bash \"$PUSH_FLAKE/ci/vm-files.sh\" vm.nix public/vm && rm -f \"$SLOPKIT_RELEASE_KEY\" && bun install && bun run build";
+build.command = "bash \"$PUSH_FLAKE/ci/vm-files.sh\" vm.nix public/vm && rm -f \"$CRAM_RELEASE_KEY\" && bun install && bun run build";
 staticRoot = "dist";
 cors.enable = true;
 ```
@@ -237,7 +237,7 @@ without it, every VM has to run the install line again.
 ```console
 $ gpg --quick-generate-key "Example releases" ed25519/cert,sign,auth - never
 $ gpg --export "Example releases" > vm-keyring.gpg          # commit it next to vm.nix
-$ gpg --armor --export-secret-keys "Example releases"       # CI file variable SLOPKIT_RELEASE_KEY
+$ gpg --armor --export-secret-keys "Example releases"       # CI file variable CRAM_RELEASE_KEY
 ```
 
 Protect the variable and scope it to the production environment. Without it the

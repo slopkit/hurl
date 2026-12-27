@@ -50,7 +50,7 @@ if [ ! -f "$state/apt.sec" ]; then
 fi
 cp "$vm_nix" "$state/vm.nix"
 rm -rf "$state/files"
-SLOPKIT_RELEASE_KEY="$state/apt.sec" SLOPKIT_VM_BASE_URL="$(cat "$state/base-url")" \
+CRAM_RELEASE_KEY="$state/apt.sec" SLOPKIT_VM_BASE_URL="$(cat "$state/base-url")" \
   bash "$ROOT/ci/vm-files.sh" "$state/vm.nix" "$state/files"
 python3 -m http.server "$http_port" --bind 127.0.0.1 --directory "$state/files" >"$state/http.log" 2>&1 &
 echo $! >"$state/http.pid"
