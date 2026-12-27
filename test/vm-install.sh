@@ -93,6 +93,8 @@ fail() {
   vm 'sudo tail -n 40 /var/log/cloud-init-output.log; systemctl --no-pager --failed; sudo journalctl --no-pager -n 40 -u "slopkit-*"' >&2 || true
   exit 1
 }
+# When each running service started. Not the update job: it comes and goes.
+running() { vm 'systemctl show -P ActiveEnterTimestampMonotonic "slopkit-*.service" | grep "[1-9]" | sort'; }
 answers_https() {
   for _ in $(seq 1 60); do
     curl -kfsS -o /dev/null --max-time 5 "https://127.0.0.1:$https_port$path" 2>/dev/null && return
@@ -109,9 +111,10 @@ answers_https || fail "https $path does not answer"
 echo "ok: installed and answering after $((SECONDS - started))s"
 vm 'sudo cat /etc/slopkit/motd'
 
-before="$(vm 'systemctl show -P ActiveEnterTimestampMonotonic "slopkit-*.service"')"
+before="$(running)"
 vm 'sudo slopkit-install' >/dev/null || fail "running the installer again"
-[ "$(vm 'systemctl show -P ActiveEnterTimestampMonotonic "slopkit-*.service"')" = "$before" ] || fail "a second install restarted something"
+after="$(running)"
+[ "$after" = "$before" ] || fail "a second install restarted something: $before, then $after"
 answers_https || fail "https $path does not answer after a second install"
 echo "ok: a second install changes nothing"
 
