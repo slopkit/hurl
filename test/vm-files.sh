@@ -68,10 +68,10 @@ assert_contains "repository" "$work/cram/install.sh" "signed-by=/usr/share/keyri
 bash "$ROOT/test/vm-key.sh" "$work/ours.sec" "$work/vm-keyring.gpg"
 bash "$ROOT/test/vm-key.sh" "$work/foreign.sec" "$work/foreign.gpg"
 cp "$FIXTURES/vm-container.nix" "$work/vm.nix"
-SLOPKIT_APT_KEY="$work/ours.sec" bash "$ROOT/ci/vm-files.sh" "$work/vm.nix" "$work/signed" >/dev/null
-gpgv --quiet --keyring "$work/vm-keyring.gpg" "$work/signed/apt/InRelease" 2>/dev/null || fail "the index is not signed with SLOPKIT_APT_KEY"
+SLOPKIT_RELEASE_KEY="$work/ours.sec" bash "$ROOT/ci/vm-files.sh" "$work/vm.nix" "$work/signed" >/dev/null
+gpgv --quiet --keyring "$work/vm-keyring.gpg" "$work/signed/apt/InRelease" 2>/dev/null || fail "the index is not signed with SLOPKIT_RELEASE_KEY"
 assert_contains "the VM gets the keyring" "$work/signed/install.sh" "$(base64 -w0 <"$work/vm-keyring.gpg")"
-if SLOPKIT_APT_KEY="$work/foreign.sec" bash "$ROOT/ci/vm-files.sh" "$work/vm.nix" "$work/signed" >/dev/null 2>&1; then
+if SLOPKIT_RELEASE_KEY="$work/foreign.sec" bash "$ROOT/ci/vm-files.sh" "$work/vm.nix" "$work/signed" >/dev/null 2>&1; then
   fail "signed with a key that the keyring does not have"
 fi
 if CI_DEFAULT_BRANCH=main CI_COMMIT_BRANCH=main bash "$ROOT/ci/vm-files.sh" "$work/vm.nix" "$work/signed" >/dev/null 2>&1; then

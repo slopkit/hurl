@@ -30,7 +30,7 @@ publish() {
   sed "$2" "$ROOT/test/fixtures/vm-container.nix" >"$work/vm.nix"
   [ "$(cat "$work/vm.nix")" != "$(cat "$ROOT/test/fixtures/vm-container.nix")" ] || fail "'$2' changes nothing"
   cp "$state/vm-keyring.gpg" "$work/"
-  SLOPKIT_VM_VERSION="$1" SLOPKIT_APT_KEY="${KEY:-$state/apt.sec}" SLOPKIT_VM_BASE_URL="$(cat "$state/base-url")" \
+  SLOPKIT_VM_VERSION="$1" SLOPKIT_RELEASE_KEY="${KEY:-$state/apt.sec}" SLOPKIT_VM_BASE_URL="$(cat "$state/base-url")" \
     bash "$ROOT/ci/vm-files.sh" "$work/vm.nix" "$state/files" >/dev/null 2>&1
 }
 upgrade() { vm 'sudo apt-get update -qq 2>&1; sudo unattended-upgrade 2>&1' || true; }

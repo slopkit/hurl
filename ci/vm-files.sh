@@ -3,7 +3,7 @@
 # user data, cloud templates, and under apt/ the signed repository with the
 # package they install and update from.
 # Usage: vm-files.sh <vm.nix> <output directory>
-#   SLOPKIT_APT_KEY      file with the gpg secret key that signs the repository,
+#   SLOPKIT_RELEASE_KEY      file with the gpg secret key that signs the repository,
 #                        without a passphrase. Its public key must be in
 #                        vm-keyring.gpg next to vm.nix. Without it a throwaway
 #                        key signs, which is refused on the default branch in CI.
@@ -49,14 +49,14 @@ PUSH_VM_NIX="$vm_nix" nix --extra-experimental-features 'nix-command flakes' \
       };
     in { inherit (vm) files package; }" >"$work/vm.json"
 
-if [ -n "${SLOPKIT_APT_KEY:-}" ]; then
-  gpg --batch --quiet --import "$SLOPKIT_APT_KEY"
+if [ -n "${SLOPKIT_RELEASE_KEY:-}" ]; then
+  gpg --batch --quiet --import "$SLOPKIT_RELEASE_KEY"
   keyring="$(dirname "$vm_nix")/vm-keyring.gpg"
 elif [ -n "${CI_DEFAULT_BRANCH:-}" ] && [ "${CI_COMMIT_BRANCH:-}" = "$CI_DEFAULT_BRANCH" ]; then
-  echo "ERROR: SLOPKIT_APT_KEY is not set: VMs refuse a package signed with another key" >&2
+  echo "ERROR: SLOPKIT_RELEASE_KEY is not set: VMs refuse a package signed with another key" >&2
   exit 1
 else
-  echo "SLOPKIT_APT_KEY is not set: signing with a throwaway key" >&2
+  echo "SLOPKIT_RELEASE_KEY is not set: signing with a throwaway key" >&2
   gpg --batch --quiet --passphrase '' --quick-generate-key throwaway ed25519 sign never
   keyring="$work/keyring.gpg"
   gpg --export >"$keyring"
@@ -86,6 +86,6 @@ apt-ftparchive -o APT::FTPArchive::Release::Origin=SlopKit release . >"$work/Rel
 gpg --batch --quiet --clearsign -o InRelease "$work/Release"
 gpgv --quiet --keyring "$keyring" InRelease 2>"$work/gpgv.log" || {
   cat "$work/gpgv.log" >&2
-  echo "ERROR: $keyring does not have the public key of SLOPKIT_APT_KEY" >&2
+  echo "ERROR: $keyring does not have the public key of SLOPKIT_RELEASE_KEY" >&2
   exit 1
 }
