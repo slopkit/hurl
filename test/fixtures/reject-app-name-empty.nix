@@ -1,0 +1,6 @@
+{
+  app = {
+    name = "";
+    type = "static";
+  };
+}

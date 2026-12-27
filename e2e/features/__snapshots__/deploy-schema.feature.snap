@@ -1,0 +1,71 @@
+// Hunt Snapshot v1
+
+exports[`A deploy.nix targeting a system namespace is refused › evaluation`] = `
+{
+  "error": "error: deploy.nix <repo>/test/fixtures/reject-app-name-reserved-kube-system.nix: app.name 'kube-system' is a reserved system namespace",
+  "ok": false,
+}
+`;
+
+exports[`A deploy.nix that imports another module is refused › evaluation`] = `
+{
+  "error": "error: deploy.nix <repo>/test/fixtures/reject-top-level-imports.nix: top-level attribute 'imports' is not allowed; only 'app' may be set",
+  "ok": false,
+}
+`;
+
+exports[`A deploy.nix that sets top-level cluster objects is refused › evaluation`] = `
+{
+  "error": "error: deploy.nix <repo>/test/fixtures/reject-top-level-kubernetes.nix: top-level attribute 'kubernetes' is not allowed; only 'app' may be set",
+  "ok": false,
+}
+`;
+
+exports[`A function deploy.nix receives its variables › evaluation`] = `
+{
+  "app": {
+    "env": {
+      "SECRET": "from-env",
+    },
+    "name": "good",
+    "type": "dockerfile",
+  },
+  "ok": true,
+}
+`;
+
+exports[`A merge-wrapped app name is refused › evaluation`] = `
+{
+  "error": "error: deploy.nix <repo>/test/fixtures/reject-app-name-mkforce.nix: app.name must be a plain string, got merge-wrapped value (_type = \\"override\\")",
+  "ok": false,
+}
+`;
+
+exports[`A valid deploy.nix still evaluates › evaluation`] = `
+{
+  "app": {
+    "env": {},
+    "name": "static",
+    "type": "static",
+  },
+  "ok": true,
+}
+`;
+
+exports[`A valid function deploy.nix still evaluates › evaluation`] = `
+{
+  "app": {
+    "env": {},
+    "name": "example-web",
+    "type": "dockerfile",
+  },
+  "ok": true,
+}
+`;
+
+exports[`Top-level cluster objects do not reach manifest generation › evaluation`] = `
+{
+  "error": "error: deploy.nix <repo>/test/fixtures/reject-top-level-kubernetes.nix: top-level attribute 'kubernetes' is not allowed; only 'app' may be set",
+  "ok": false,
+}
+`;

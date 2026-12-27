@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Security
 
+- `deploy.nix` evaluation now rejects any top-level attribute other than `app`, such as `imports` or `kubernetes`, and requires `app.name` to be an RFC 1123 DNS label that is not a system namespace, so a deploy branch cannot emit cluster objects outside the app schema.
 - `ci/deploy.sh` refuses a production deploy unless `CI_COMMIT_BRANCH` equals `CI_DEFAULT_BRANCH`, before it evaluates `deploy.nix`, logs in to a registry, builds or calls the cluster. Job `rules:` are no longer the only guard, so a feature branch that widens them still cannot deploy production. Previews (`PUSH_PREVIEW=1` or a `review/*` environment) still run on merge request branches; a local run off the default branch sets `PUSH_ALLOW_NON_DEFAULT_BRANCH=1`. A tag pipeline has no branch and is refused.
 - `static-nginx` apps now run `docker.io/library/nginx:latest` with `imagePullPolicy: Always`, so a redeploy or pod restart picks up upstream nginx HTTP/2 fixes instead of the image cached on the node.
 

@@ -12,12 +12,81 @@ let
     else
       throw "listVariableRefs requires an absolute deploy.nix path";
 
+  deployLabel = deployNix:
+    if lib.isPath deployNix then toString deployNix
+    else if lib.isString deployNix then deployNix
+    else "<inline deploy.nix>";
+
   asFunction = deployNix:
     let imported = importDeploy deployNix;
     in if lib.isFunction imported then imported else (_: imported);
 
   evalDeploy = deployNix: args:
     (asFunction deployNix) args;
+
+  reservedNamespaces = [ "default" "garage" "kube-node-lease" "kube-public" "kube-system" ];
+
+  isMergeWrapped = value: lib.isAttrs value && value ? _type;
+
+  describeMergeWrapper = value:
+    "merge-wrapped value (_type = \"${toString value._type}\")";
+
+  describeExtraKeys = keys:
+    let
+      quoted = lib.concatStringsSep ", " (map (key: "'${key}'") keys);
+      singular = builtins.length keys == 1;
+    in
+    "top-level ${if singular then "attribute" else "attributes"} ${quoted} ${if singular then "is" else "are"} not allowed; only 'app' may be set";
+
+  validateAppName = deployNix: app:
+    let
+      label = deployLabel deployNix;
+    in
+    if !(app ? name) then
+      throw "deploy.nix ${label}: app.name is required"
+    else
+      let name = app.name;
+      in
+      if isMergeWrapped name then
+        throw "deploy.nix ${label}: app.name must be a plain string, got ${describeMergeWrapper name}"
+      else if !lib.isString name then
+        throw "deploy.nix ${label}: app.name must be a string, got ${builtins.typeOf name}"
+      else if builtins.elem name reservedNamespaces then
+        throw "deploy.nix ${label}: app.name '${name}' is a reserved system namespace"
+      else if builtins.stringLength name > 63 then
+        throw "deploy.nix ${label}: app.name '${name}' exceeds 63 characters"
+      else if builtins.match "[a-z0-9]([-a-z0-9]*[a-z0-9])?" name == null then
+        throw "deploy.nix ${label}: app.name '${name}' is not an RFC 1123 DNS label (lowercase letters, digits and '-', cannot start or end with '-')"
+      else
+        name;
+
+  validateApp = deployNix: app:
+    let
+      label = deployLabel deployNix;
+    in
+    if isMergeWrapped app then
+      throw "deploy.nix ${label}: app must be a plain attrset, got ${describeMergeWrapper app}"
+    else if !lib.isAttrs app then
+      throw "deploy.nix ${label}: app must be an attrset, got ${builtins.typeOf app}"
+    else
+      builtins.seq (validateAppName deployNix app) app;
+
+  validateDeploy = deployNix: result:
+    let
+      label = deployLabel deployNix;
+    in
+    if !lib.isAttrs result then
+      throw "deploy.nix ${label} must evaluate to an attrset with an 'app' attribute (got ${builtins.typeOf result})"
+    else
+      let
+        extraKeys = builtins.filter (key: key != "app") (builtins.attrNames result);
+      in
+      if extraKeys != [ ] then
+        throw "deploy.nix ${label}: ${describeExtraKeys extraKeys}"
+      else if !(result ? app) then
+        throw "deploy.nix ${label} must set the 'app' attribute"
+      else
+        { app = validateApp deployNix result.app; };
 
   removeLineComments = text:
     lib.concatStringsSep "\n" (
@@ -37,14 +106,14 @@ let
     extractVariableReferences (builtins.readFile (deployPath deployNix));
 
   callDeploy = deployNix:
-    evalDeploy deployNix {
+    validateDeploy deployNix (evalDeploy deployNix {
       variables = lib.listToAttrs (
         map (name: {
           inherit name;
           value = builtins.getEnv name;
         }) (listVariableRefs deployNix)
       );
-    };
+    });
 
   listDeployApp = deployNix:
     let

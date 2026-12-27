@@ -7,6 +7,7 @@ cd "$ROOT"
 
 tests=(
   test/list-variable-refs.sh
+  test/deploy-nix-schema.sh
   test/eval-manifests.sh
   test/preview.sh
   test/deploy-branch-guard.sh
