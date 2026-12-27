@@ -48,7 +48,9 @@ install="$work/cram/install.sh"
 assert_contains "cram channel" "$install" "https://reports.example.com/.well-known/cram/channels/stable"
 assert_contains "cram arguments are escaped for systemd" "$install" 'ExecStart=/usr/local/bin/reports "serve" "--title" "100%% of $$HOME"'
 assert_contains "cram env is quoted for systemd" "$install" 'env_quoted TOKENS '\''main='\''"$secret_REPORTS_TOKEN"'
-assert_contains "cram update timer" "$install" "slopkit-reports-update.timer"
+assert_contains "cram update" "$install" "update_cram slopkit-reports reports ''"
+assert_contains "container update" "$work/container/install.sh" \
+  "update_container slopkit-web docker.io/library/nginx:alpine http://127.0.0.1:20081/"
 
 # Values reach a systemd EnvironmentFile and a podman env file unchanged.
 sed -n '/^env_raw()/p; /^env_quoted()/p' "$install" >"$work/env.sh"
