@@ -91,9 +91,7 @@ let
       [Container]
       ContainerName=${unit name}
       Image=${c.image}
-      ${optionalString spec.autoUpdate "AutoUpdate=registry\n"}Network=${
-        if lib.length containers > 1 then "slopkit.network" else "podman"
-      }
+      Network=${if lib.length containers > 1 then "slopkit.network" else "podman"}
       PublishPort=127.0.0.1:${toString (hostPort name)}:${toString c.port}
       EnvironmentFile=/etc/slopkit/env/${name}.env
       ${optionalString c.storage.enable "Volume=${unit name}:${c.storage.path}\n"}PodmanArgs=${lib.concatStringsSep " " args}
@@ -143,14 +141,48 @@ let
       WantedBy=multi-user.target
     '';
 
-  cramUpdateScript = name: ''
-    #!/bin/sh
-    # Installs the newest signed ${name} release and restarts it when it changed.
-    set -eu
-    old=$(sha256sum /usr/local/bin/${name})
-    HOME=/root /usr/local/bin/${name} update
-    [ "$old" = "$(sha256sum /usr/local/bin/${name})" ] || systemctl restart ${unit name}
-  '';
+  healthUrl =
+    name:
+    let
+      path = spec.components.${name}.healthPath;
+    in
+    if path == null then "" else "http://127.0.0.1:${toString (hostPort name)}${path}";
+
+  updateScript = import ./update.nix {
+    inherit lib unit healthUrl;
+    inherit (spec) components;
+  };
+
+  # Security fixes for the VM itself. Cloud images turn these on already.
+  installUpdates = ''
+    ${heredoc "/usr/local/sbin/slopkit-update" updateScript}
+    chmod 0755 /usr/local/sbin/slopkit-update
+    [ -e /etc/apt/apt.conf.d/20auto-upgrades ] || cat >/etc/apt/apt.conf.d/20auto-upgrades <<'SLOPKIT_EOF'
+    APT::Periodic::Update-Package-Lists "1";
+    APT::Periodic::Unattended-Upgrade "1";
+    SLOPKIT_EOF
+    ${heredoc "/etc/systemd/system/slopkit-update.service" ''
+      [Unit]
+      Description=Update ${spec.title}
+      Wants=network-online.target
+      After=network-online.target
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/slopkit-update
+    ''}
+    ${heredoc "/etc/systemd/system/slopkit-update.timer" ''
+      [Unit]
+      Description=Update ${spec.title} daily
+
+      [Timer]
+      OnCalendar=daily
+      RandomizedDelaySec=1h
+      Persistent=true
+
+      [Install]
+      WantedBy=timers.target
+    ''}'';
 
   installCram =
     name:
@@ -168,29 +200,6 @@ let
       fi
       id ${unit name} >/dev/null 2>&1 || useradd --system --home-dir /var/lib/${unit name} --shell /usr/sbin/nologin ${unit name}
       ${heredoc "/etc/systemd/system/${unit name}.service" (cramUnit name)}
-      ${optionalString spec.autoUpdate ''
-        ${heredoc "/usr/local/sbin/${unit name}-update" (cramUpdateScript name)}
-        chmod 0755 /usr/local/sbin/${unit name}-update
-        ${heredoc "/etc/systemd/system/${unit name}-update.service" ''
-          [Unit]
-          Description=Update ${name}
-
-          [Service]
-          Type=oneshot
-          ExecStart=/usr/local/sbin/${unit name}-update
-        ''}
-        ${heredoc "/etc/systemd/system/${unit name}-update.timer" ''
-          [Unit]
-          Description=Update ${name} daily
-
-          [Timer]
-          OnCalendar=daily
-          RandomizedDelaySec=1h
-          Persistent=true
-
-          [Install]
-          WantedBy=timers.target
-        ''}''}
     '';
 
   # Longest prefix first, as an Ingress matches them.
@@ -295,7 +304,7 @@ let
     say "installing packages"
     export DEBIAN_FRONTEND=noninteractive
     apt-get -o DPkg::Lock::Timeout=300 update -qq
-    apt-get -o DPkg::Lock::Timeout=300 install -y -qq podman curl ca-certificates >/dev/null
+    apt-get -o DPkg::Lock::Timeout=300 install -y -qq podman curl ca-certificates${optionalString spec.autoUpdate " unattended-upgrades"} >/dev/null
     podman_version=$(podman version --format '{{.Client.Version}}')
     [ "$(printf '4.4\n%s\n' "$podman_version" | sort -V | head -n 1)" = 4.4 ] || die "Podman $podman_version is older than 4.4: use Ubuntu 24.04+ or Debian 13+"
 
@@ -345,7 +354,7 @@ let
       [Container]
       ContainerName=slopkit-caddy
       Image=docker.io/library/caddy:2
-      ${optionalString spec.autoUpdate "AutoUpdate=registry\n"}Network=host
+      Network=host
       Volume=/etc/slopkit/Caddyfile:/etc/caddy/Caddyfile:ro
       Volume=slopkit-caddy:/data
 
@@ -385,13 +394,11 @@ let
     ${optionalString (spec.setup != "") ''
       say "preparing the host"
       ${spec.setup}''}
+    ${optionalString spec.autoUpdate installUpdates}
     say "starting"
     systemctl daemon-reload
-    ${optionalString spec.autoUpdate "systemctl enable -q --now podman-auto-update.timer\n"}${
-      concatMapStrings (
-        n:
-        "systemctl enable -q ${unit n}.service${optionalString spec.autoUpdate " ${unit n}-update.timer"}\n${optionalString spec.autoUpdate "systemctl start ${unit n}-update.timer\n"}"
-      ) crams
+    ${optionalString spec.autoUpdate "systemctl enable -q --now slopkit-update.timer\n"}${
+      concatMapStrings (n: "systemctl enable -q ${unit n}.service\n") crams
     }systemctl restart ${concatMapStringsSep " " (n: "${unit n}.service") names} slopkit-caddy.service
 
     # healthy NAME URL
@@ -403,9 +410,7 @@ let
         sleep 3
       done
     }
-    ${concatMapStrings (
-      n: "healthy ${n} http://127.0.0.1:${toString (hostPort n)}${spec.components.${n}.healthPath}\n"
-    ) health}
+    ${concatMapStrings (n: "healthy ${n} ${healthUrl n}\n") health}
     {
       printf '\n%s: https://%s\n' ${escapeShellArg spec.title} "$host"
       ${
@@ -420,7 +425,14 @@ let
     SLOPKIT_EOF
     } >"$etc/motd"
     if [ -d /etc/update-motd.d ]; then
-      printf '#!/bin/sh\ncat /etc/slopkit/motd\n' >/etc/update-motd.d/99-slopkit
+      ${heredoc "/etc/update-motd.d/99-slopkit" ''
+        #!/bin/sh
+        cd /etc/slopkit || exit
+        cat motd
+        [ ! -s last-update ] || echo "Last update check: $(cat last-update)"
+        [ ! -s update-problems ] || sed 's/^/Update problem: /' update-problems
+        [ ! -e /run/reboot-required ] || echo "Security fixes are waiting for a restart: sudo reboot"
+      ''}
       chmod 0755 /etc/update-motd.d/99-slopkit
     fi
     cat "$etc/motd"

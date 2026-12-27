@@ -233,8 +233,17 @@ cors.enable = true;
 `cram = { domain, channel, args }`, a Cram binary as a sandboxed systemd
 service, which must listen on `127.0.0.1` and its `port`. Only Caddy is
 reachable from outside. It gets a Let's Encrypt certificate for the domain, or a
-short-lived one for the bare IPv4 address. New images and Cram releases are
-picked up daily unless `vm.autoUpdate = false`.
+short-lived one for the bare IPv4 address.
+
+**Updates.** `slopkit-update` runs daily, unless `vm.autoUpdate = false`. It
+installs new images and Cram releases, restarts what changed, and watches it for
+30 seconds. A release that crashes, hangs or fails `healthPath` is undone and
+not tried again; set `healthPath`, or only a crash is noticed. Going back
+restores the program, not data the new release already changed. The OS installs
+its own security fixes daily and never reboots by itself. The SSH login message
+shows the last check, update problems and a waiting reboot. The setup itself
+(service files, Caddy config, new `env`) changes only when someone runs the
+install line again.
 
 **Secrets.** `variables.NAME` is filled on the VM, not in CI. `vm.secrets.NAME`
 says how: `from = "generate"` makes a random value there; `from = "ask"` asks
@@ -257,6 +266,7 @@ cloud account yet.
 
 `test/vm-install.sh <vm.nix> [path]` boots a stock Ubuntu image with the
 generated cloud-init in KVM and checks HTTPS, a second install and a reboot.
+`test/vm-update.sh` feeds a VM good and broken releases.
 
 ## Local development
 
