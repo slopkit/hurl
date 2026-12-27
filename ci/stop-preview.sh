@@ -73,7 +73,9 @@ if [ "$APP_TYPE" = "static" ]; then
   kubectl delete "s3bucket.s3.techtailors.net/${APP_NAME}" -n "$APP_NAME" --ignore-not-found=true
   kubectl delete ingress "$APP_NAME" -n garage --ignore-not-found=true
   kubectl delete ingress "${APP_NAME}-aliases" -n garage --ignore-not-found=true
-  kubectl delete "middleware.traefik.io/${APP_NAME}-redirect-primary" -n garage --ignore-not-found=true
+  for middleware in redirect-primary cors compress; do
+    kubectl delete "middleware.traefik.io/${APP_NAME}-${middleware}" -n garage --ignore-not-found=true
+  done
 fi
 kubectl delete namespace "$APP_NAME" --ignore-not-found=true --wait=false
 echo "--- Preview $APP_NAME removed ---"

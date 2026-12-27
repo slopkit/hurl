@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - One-VM deploys: `ci/vm-files.sh <vm.nix> <directory>` (also `nix run <push>#vm-files`) turns an app description into a Debian package in a signed apt repository, an install script, a cloud-init file, and templates for AWS, Azure, Google Cloud and Linode. The VM runs public images as Podman units or Cram binaries as systemd services, behind Caddy with a Let's Encrypt certificate for its domain or its bare IP, and updates daily: `unattended-upgrades` installs new versions of the package, and `slopkit-update` new images and Cram releases. It goes back to the previous release when the new one crashes, hangs or fails its health check, and reports problems and waiting reboots at SSH login. `CRAM_RELEASE_KEY` is the gpg key that signs the repository. `app.vm` says how the VM fills each secret, which Debian packages the app needs and what to show after the install; options the VM backend does not support are refused.
 - `app.sso.publicPaths` for dockerfile apps: path prefixes that bypass SSO, served through a second Ingress without the SSO middleware that shares the main one's certificate.
+- `static` apps are served compressed (gzip, Brotli or Zstandard) by a Traefik `compress` Middleware. The bucket sent files as they are, so only a CDN in front compressed them.
 - `app.cors` for static apps: a Traefik `headers` Middleware on the primary host's ingress sends CORS headers (default: any origin, `GET`/`HEAD`/`OPTIONS`) and answers preflights before SSO.
 - `app.staticUpload = false` for static apps whose bucket another tool fills: the deploy owns the bucket, key and ingress but uploads nothing.
 
@@ -25,6 +26,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Stopping a static preview also deletes its `cors` Middleware, which used to stay in the `garage` namespace.
 - Fixed preview pods stuck in `ImagePullBackOff` when `REGISTRY_PULL_USER` is not available to the pipeline. The deploy job wrote the pull secret from its own CI job token, which GitLab revokes when that job ends, so a pod that pulled later got 401. The wait job now rewrites the secret from its own token and restarts pods stuck pulling.
 - `dockerfile` apps deploy each image by digest (`registry/app/component:<commit>@sha256:...`). The tag is the commit SHA, so rebuilding the same commit, for example after a new upstream binary release, overwrote the tag in the registry while nodes that had cached it kept the old image under `imagePullPolicy: IfNotPresent`. A push that falls back to importing the image into the cluster still deploys by tag.
 
