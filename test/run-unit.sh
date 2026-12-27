@@ -9,6 +9,7 @@ tests=(
   test/list-variable-refs.sh
   test/deploy-nix-schema.sh
   test/eval-manifests.sh
+  test/vm-files.sh
   test/preview.sh
   test/deploy-branch-guard.sh
   test/wait-rollout.sh

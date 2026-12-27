@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- One-VM deploys: `ci/vm-files.sh <vm.nix> <directory>` (also `nix run <push>#vm-files`) turns an app description into an install script, a cloud-init file, and templates for AWS, Azure, Google Cloud and Linode. The VM runs public images as Podman units or Cram binaries as systemd services, behind Caddy with a Let's Encrypt certificate for its domain or its bare IP, and updates daily. `app.vm` says how the VM fills each secret and what to show after the install; options the VM backend does not support are refused.
 - `app.sso.publicPaths` for dockerfile apps: path prefixes that bypass SSO, served through a second Ingress without the SSO middleware that shares the main one's certificate.
 - `app.cors` for static apps: a Traefik `headers` Middleware on the primary host's ingress sends CORS headers (default: any origin, `GET`/`HEAD`/`OPTIONS`) and answers preflights before SSO.
 - `app.staticUpload = false` for static apps whose bucket another tool fills: the deploy owns the bucket, key and ingress but uploads nothing.
