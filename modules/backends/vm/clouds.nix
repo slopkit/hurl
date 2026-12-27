@@ -62,16 +62,16 @@ let
               }.\n";
           }
         ) askedNames
-      }  - path: /usr/local/sbin/slopkit-install
+      }  - path: /usr/local/sbin/slopkit-bootstrap
           permissions: '0755'
           content: |
       ${indent installer}runcmd:
-        - [/usr/local/sbin/slopkit-install]
+        - [/usr/local/sbin/slopkit-bootstrap]
     '';
 
   pasteable = cloudConfig {
     header = ''
-      # ${spec.title} on one Ubuntu 24.04 x86_64 VM. Paste this file as the VM's
+      # ${spec.title} on one Ubuntu 26.04 x86_64 VM. Paste this file as the VM's
       # user data (cloud-init) and open ports 80 and 443.
     '';
     hostComment = "  # A domain that points at the VM. Empty: the VM's public IPv4.\n";
@@ -162,7 +162,7 @@ let
       };
       UbuntuImage = {
         Type = "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>";
-        Default = "/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id";
+        Default = "/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id";
         Description = "Leave as it is";
       };
     }
@@ -558,7 +558,7 @@ let
             storageProfile = {
               imageReference = {
                 publisher = "Canonical";
-                offer = "ubuntu-24_04-lts";
+                offer = "ubuntu-26_04-lts";
                 sku = "server";
                 version = "latest";
               };
@@ -600,7 +600,7 @@ let
 
   linode = ''
     #!/bin/bash
-    # ${spec.title} on Ubuntu 24.04. Use it as a StackScript.
+    # ${spec.title} on Ubuntu 26.04. Use it as a StackScript.
     # <UDF name="domain" label="Domain that points at this Linode (empty: its IP address)" default="" />
     ${
       concatMapStrings (
@@ -611,13 +611,13 @@ let
         "# <UDF name=\"${lib.toLower name}\" label=\"${s.description}\"${lib.optionalString s.optional " default=\"\""} />\n"
       ) askedNames
     }set -euo pipefail
-    cat >/usr/local/sbin/slopkit-install <<'SLOPKIT_INSTALL_EOF'
+    cat >/usr/local/sbin/slopkit-bootstrap <<'SLOPKIT_INSTALL_EOF'
     ${installer}SLOPKIT_INSTALL_EOF
-    chmod 0755 /usr/local/sbin/slopkit-install
+    chmod 0755 /usr/local/sbin/slopkit-bootstrap
     export SLOPKIT_HOST="$DOMAIN"
     ${
       concatMapStrings (name: "export ${name}=\"$" + lib.toUpper name + "\"\n") askedNames
-    }/usr/local/sbin/slopkit-install
+    }/usr/local/sbin/slopkit-bootstrap
   '';
 
   gcp = ''
@@ -660,7 +660,7 @@ let
     gcloud compute instances create ${spec.name} \
       --zone="$zone" \
       --machine-type="''${MACHINE_TYPE:-${size.gcp}}" \
-      --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud \
+      --image-family=ubuntu-2604-lts-amd64 --image-project=ubuntu-os-cloud \
       --boot-disk-size="''${DISK_GB:-${toString spec.diskGb}}GB" \
       --tags=slopkit-web \
       --metadata-from-file=user-data="$user_data"
@@ -679,32 +679,24 @@ let
     );
 
   url = file: "${spec.baseUrl}/${file}";
-  links =
-    optionalAttrs (spec.baseUrl != null) {
-      azure = "https://portal.azure.com/#create/Microsoft.Template/uri/${lib.escapeURL (url "azure.json")}";
-      gcpScript = url "gcp.sh";
-      cloudInit = url "cloud-init.yaml";
-      installer = url "install.sh";
-    }
-    // optionalAttrs (spec.awsTemplateUrl != null) {
-      aws = "https://console.aws.amazon.com/cloudformation/home#/stacks/create/review?templateURL=${lib.escapeURL spec.awsTemplateUrl}&stackName=${spec.name}";
-    }
-    // optionalAttrs (spec.linodeStackScriptId != null) {
-      linode = "https://cloud.linode.com/linodes/create/stackscripts?stackScriptID=${toString spec.linodeStackScriptId}";
-    };
-
-  # AWS takes 16 KB of user data, less what the base64 of the answers adds.
-  limit = 15000;
-  length = builtins.stringLength templated;
-in
-if length > limit then
-  throw "VM backend, app '${spec.name}': the user data is ${toString length} bytes and AWS takes ${toString limit}; shorten app.vm.setup"
-else
-  {
-    "cloud-init.yaml" = pasteable;
-    "aws.json" = builtins.toJSON aws + "\n";
-    "azure.json" = builtins.toJSON azure + "\n";
-    "linode.sh" = linode;
-    "gcp.sh" = gcp;
-    "links.json" = builtins.toJSON links + "\n";
+  links = {
+    azure = "https://portal.azure.com/#create/Microsoft.Template/uri/${lib.escapeURL (url "azure.json")}";
+    gcpScript = url "gcp.sh";
+    cloudInit = url "cloud-init.yaml";
+    installer = url "install.sh";
   }
+  // optionalAttrs (spec.awsTemplateUrl != null) {
+    aws = "https://console.aws.amazon.com/cloudformation/home#/stacks/create/review?templateURL=${lib.escapeURL spec.awsTemplateUrl}&stackName=${spec.name}";
+  }
+  // optionalAttrs (spec.linodeStackScriptId != null) {
+    linode = "https://cloud.linode.com/linodes/create/stackscripts?stackScriptID=${toString spec.linodeStackScriptId}";
+  };
+in
+{
+  "cloud-init.yaml" = pasteable;
+  "aws.json" = builtins.toJSON aws + "\n";
+  "azure.json" = builtins.toJSON azure + "\n";
+  "linode.sh" = linode;
+  "gcp.sh" = gcp;
+  "links.json" = builtins.toJSON links + "\n";
+}

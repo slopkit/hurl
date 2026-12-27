@@ -35,8 +35,9 @@
 
       mkAppPackage = args: (mkAppEval args).config.kubernetes.result;
 
-      # The files that run an app on one VM, by name (modules/backends/vm).
-      mkVmFiles = deployNix:
+      # What runs an app on one VM (modules/backends/vm): `files` to publish and
+      # the contents of its Debian `package`.
+      mkVmFiles = { deployNix, extraModules ? [ ] }:
         let
           placeholders = import ./modules/backends/vm/placeholders.nix { inherit lib; };
         in
@@ -45,8 +46,8 @@
             ./modules/app.nix
             ./modules/backends/vm
             (deployLib.callDeployWith placeholders.mark deployNix)
-          ];
-        }).config.vm.files;
+          ] ++ extraModules;
+        }).config.vm;
 
       appPackages = {
         example = mkAppPackage { deployNix = ./apps/example/deploy.nix; };

@@ -212,7 +212,8 @@ $ nix run "git+https://gitlab.techtailors.net/slopkit/push#vm-files" -- vm.nix d
 
 | File | Use |
 |---|---|
-| `install.sh` | `curl -fsSL <url> \| sudo sh` on any Ubuntu 24.04+ or Debian 13+ x86_64 VM |
+| `apt/` | signed apt repository with the package `slopkit-<name>`, which holds the setup |
+| `install.sh` | adds the repository and installs the package: `curl -fsSL <url> \| sudo sh` on any Ubuntu 24.04+ or Debian 13+ x86_64 VM |
 | `cloud-init.yaml` | paste as user data: DigitalOcean, Hetzner, Scaleway, Vultr and others |
 | `aws.json` | CloudFormation template. A launch link needs a copy in S3: set `vm.awsTemplateUrl` |
 | `azure.json` | ARM template for the "Deploy to Azure" link |
@@ -224,10 +225,26 @@ A static site on Push can publish them. Push sets `PUSH_FLAKE` for the build,
 and the Azure portal reads its template from the browser, so it needs CORS:
 
 ```nix
-build.command = "bun run build && bash \"$PUSH_FLAKE/ci/vm-files.sh\" vm.nix dist/vm";
+# Before the install, so no npm package runs while the key is there.
+build.command = "bash \"$PUSH_FLAKE/ci/vm-files.sh\" vm.nix public/vm && rm -f \"$SLOPKIT_APT_KEY\" && bun install && bun run build";
 staticRoot = "dist";
 cors.enable = true;
 ```
+
+**Signing.** VMs install only what your gpg key signed. Make one, and keep a copy:
+without it, every VM has to run the install line again.
+
+```console
+$ gpg --quick-generate-key "Example releases" ed25519/cert,sign,auth - never
+$ gpg --export "Example releases" > vm-keyring.gpg          # commit it next to vm.nix
+$ gpg --armor --export-secret-keys "Example releases"       # CI file variable SLOPKIT_APT_KEY
+```
+
+Protect the variable and scope it to the production environment. Without it the
+files are signed with a throwaway key, which is fine for previews and an error on
+the default branch. To change the key, add the new one to `vm-keyring.gpg`
+(`cat old.gpg new.gpg`), deploy, wait until the VMs have updated, then sign with
+the new one. [Cram](https://cram.slopkit.dev) can sign its apps with the same key.
 
 **What runs.** Each component is a Podman unit (`image`) or, with
 `cram = { domain, channel, args }`, a Cram binary as a sandboxed systemd
@@ -241,9 +258,12 @@ installs new images and Cram releases, restarts what changed, and watches it for
 not tried again; set `healthPath`, or only a crash is noticed. Going back
 restores the program, not data the new release already changed. The OS installs
 its own security fixes daily and never reboots by itself. The SSH login message
-shows the last check, update problems and a waiting reboot. The setup itself
-(service files, Caddy config, new `env`) changes only when someone runs the
-install line again.
+shows the last check, update problems and a waiting reboot.
+
+The setup itself (service files, Caddy config, new `env`) is a Debian package, so
+it updates with the OS security fixes and restarts only what changed. When the new
+setup needs an answer that nobody gave yet, the app keeps running as it is and the
+login message says to run `sudo slopkit-install`.
 
 **Secrets.** `variables.NAME` is filled on the VM, not in CI. `vm.secrets.NAME`
 says how: `from = "generate"` makes a random value there; `from = "ask"` asks
@@ -253,20 +273,22 @@ or IP and needs no entry. Values live in `/etc/slopkit/secrets/`, readable by
 root only. An asked value also stays in the VM's user data, which the cloud
 account can read.
 
-**Reinstalling.** `sudo slopkit-install` (or the same `curl` line) keeps secrets
-and data. `sudo SLOPKIT_HOST=notes.example.com slopkit-install` moves the VM to
+**Changing it.** `sudo slopkit-install` runs the setup again and keeps secrets and
+data. `sudo SLOPKIT_HOST=notes.example.com slopkit-install` moves the VM to
 a domain; `SLOPKIT_TLS=internal` uses a self-signed certificate on a private
-network.
+network. `sudo apt remove slopkit-<name>` stops the app and keeps its data.
 
 **Limits.** One app per VM, and no `postgres`, `objectStorage`, `sso`,
 `replicas`, `resources`, `extraPorts` or static apps: setting one is an error.
-AWS takes 16 KB of user data, so keep `vm.setup` short. The templates are linted
+List the Debian packages your app needs in `vm.packages`; `vm.setup` runs inside
+an upgrade and cannot use apt. The templates are linted
 and the install is tested in local VMs; no template has been launched on a real
 cloud account yet.
 
-`test/vm-install.sh <vm.nix> [path]` boots a stock Ubuntu image with the
+`test/vm-install.sh <vm.nix> [path]` boots a stock Ubuntu 26.04 image with the
 generated cloud-init in KVM and checks HTTPS, a second install and a reboot.
-`test/vm-update.sh` feeds a VM good and broken releases.
+`test/vm-update.sh` feeds a VM good and broken releases, `test/vm-package.sh` new
+versions of the package.
 
 ## Local development
 

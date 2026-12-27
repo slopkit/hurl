@@ -7,7 +7,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 state="${XDG_CACHE_HOME:-$HOME/.cache}/push-vm-install"
-trap 'kill "$(cat "$state/qemu.pid")"; rm -f "$state/qemu.pid"' EXIT
+trap 'kill "$(cat "$state/qemu.pid")" "$(cat "$state/http.pid")"; rm -f "$state"/*.pid' EXIT
 
 KEEP_VM=1 VM_ANSWERS="SMTP_PASSWORD=x" bash "$ROOT/test/vm-install.sh" "$ROOT/test/fixtures/vm-container.nix" /api
 

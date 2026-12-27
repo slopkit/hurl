@@ -120,6 +120,13 @@ let
           )
         )
     ++ refuse (
+      builtins.match "(.*[^-a-z])?apt(-get)? .*" (lib.replaceStrings [ "\n" ] [ " " ] app.vm.setup)
+      != null
+    ) "app.vm.setup cannot use apt: list packages in app.vm.packages"
+    ++ refuse (
+      builtins.match "https?://[^ \"'`$\\\\]+[^/ \"'`$\\\\]" app.vm.baseUrl == null
+    ) "app.vm.baseUrl must be an http(s) URL without a trailing slash"
+    ++ refuse (
       builtins.match "[^\n\"'<>\\\\`$]+" app.vm.title == null
     ) "app.vm.title must be one line without quotes, '<', '>' or backslashes";
 
@@ -134,14 +141,24 @@ let
       diskGb
       autoUpdate
       secrets
+      packages
       setup
       nextSteps
       ;
     components = lib.mapAttrs (_: c: c // { env = app.env // c.env; }) components;
   };
 
-  installer = import ./install.nix { inherit lib placeholders spec; };
-  clouds = import ./clouds.nix { inherit lib spec installer; };
+  install = import ./install.nix { inherit lib placeholders spec; };
+  clouds = import ./clouds.nix {
+    inherit lib spec;
+    installer = install.bootstrap;
+  };
+  checked =
+    value:
+    if problems != [ ] then
+      throw "VM backend, app '${app.name}':\n${lib.concatMapStringsSep "\n" (p: "- ${p}") problems}"
+    else
+      value;
 in
 {
   imports = [ ./options.nix ];
@@ -149,12 +166,17 @@ in
   options.vm.files = mkOption {
     type = types.attrsOf types.str;
     readOnly = true;
-    description = "Generated files by name";
+    description = "Generated files to publish, by name";
   };
 
-  config.vm.files =
-    if problems != [ ] then
-      throw "VM backend, app '${app.name}':\n${lib.concatMapStringsSep "\n" (p: "- ${p}") problems}"
-    else
-      { "install.sh" = installer; } // clouds;
+  options.vm.package = mkOption {
+    type = types.attrsOf types.str;
+    readOnly = true;
+    description = "Contents of the Debian package, by path";
+  };
+
+  config.vm = {
+    files = checked ({ "install.sh" = install.bootstrap; } // clouds);
+    package = checked install.package;
+  };
 }
