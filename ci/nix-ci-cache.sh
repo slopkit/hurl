@@ -1,20 +1,40 @@
 # Nix CI helpers for the omega shell runner (native /nix/store).
 # Build jobs use tags: [nix]. Deploy jobs use tags: [nix, k8s].
 
-NIX_CI_SUBSTITUTERS="${NIX_CI_SUBSTITUTERS:-https://cache.nixos.org}"
-
+# Write this job's Nix settings to a file of its own and point Nix at it. A shell
+# runner's ~/.config/nix/nix.conf is shared by every job on the host and outlives
+# them all.
+#
+# The binary caches stay the host's (/etc/nix/nix.conf) unless
+# NIX_CI_SUBSTITUTERS names others: `substituters` replaces the host's list.
 nix_ci_setup() {
-  mkdir -p "${HOME}/.config/nix" "${HOME}/.cache/nix"
-  cat > "${HOME}/.config/nix/nix.conf" <<EOF
-experimental-features = nix-command flakes
-substituters = ${NIX_CI_SUBSTITUTERS}
-EOF
-  if [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
-    printf 'access-tokens = %s=%s\n' "$CI_SERVER_HOST" "$CI_JOB_TOKEN" >> "${HOME}/.config/nix/nix.conf"
+  local conf
+  nix_ci_remove_shared_conf
+  mkdir -p "${HOME}/.cache/nix"
+  conf="$(mktemp)"
+  echo "experimental-features = nix-command flakes" > "$conf"
+  if [ -n "${NIX_CI_SUBSTITUTERS:-}" ]; then
+    echo "substituters = ${NIX_CI_SUBSTITUTERS}" >> "$conf"
   fi
+  if [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
+    printf 'access-tokens = %s=%s\n' "$CI_SERVER_HOST" "$CI_JOB_TOKEN" >> "$conf"
+  fi
+  export NIX_USER_CONF_FILES="$conf"
   unset NIX_CONFIG
   export NIX_CI_RESULT="${CI_PROJECT_DIR:-$PWD}/result"
   export NIX_CI_ARTIFACT="${CI_PROJECT_DIR:-$PWD}/artifact"
+}
+
+# Push used to write these settings to the shared nix.conf, which turned the
+# host's other caches off for every later job. Delete that file, but only when
+# Push wrote every line of it.
+nix_ci_remove_shared_conf() {
+  local conf="${HOME}/.config/nix/nix.conf"
+  [ -n "${CI_JOB_TOKEN:-}" ] && [ -f "$conf" ] || return 0
+  if ! grep -qvE '^(experimental-features = nix-command flakes|substituters = https://cache\.nixos\.org|access-tokens = [^ ]+)?$' "$conf"; then
+    echo "==> removing ${conf}, left by an earlier Push job"
+    rm -f "$conf"
+  fi
 }
 
 nix_ci_ensure_tools() {
