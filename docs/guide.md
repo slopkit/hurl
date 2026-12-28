@@ -175,6 +175,92 @@ Deploy target (pick one in the consuming project):
 
 See the [deploy component page](https://gitlab.techtailors.net/explore/catalog/slopkit/push) for all inputs.
 
+## Deploying from Pile
+
+Pile runs Checks instead of CI jobs. The deploy is the same: the same
+`deploy.nix`, and the scripts the GitLab jobs run. Push shares two Checks,
+`deploy` for the default branch and `preview` for Threads. In `.pile/checks.toml`:
+
+```toml
+[use.live]
+from = "push"
+version = "1.3.0"            # a tag or commit of push
+file = "deploy"
+with = { version = "1.3.0", root_domain = "example.com", url = "https://shop.example.com" }
+
+[use.push]
+from = "push"
+version = "1.3.0"
+file = "preview"
+with = { version = "1.3.0", root_domain = "example.com" }
+```
+
+The version stands there twice because a shared Check cannot see which version
+of itself it is. Further inputs: `deploy_nix`, `environment`, `kubeconfig`,
+`after` (a Check that has to pass first) and `push` (the path of Push's
+repository).
+
+A Thread's preview is at `https://<app>-rev-<name>.<root_domain>`. The name comes
+from the Thread's branch, and the address is shown at the Thread. When the Thread
+settles, the preview is removed as `stop_review` does it on GitLab.
+
+**Cluster.** Declare `DEPLOY_KUBECONFIG` in `secretspec.toml`: in the profile
+`production` for `deploy`, and in `default` for `preview`. Code of any Thread can
+read what is in `default`, so give previews an account that may do no more than
+they need.
+
+```toml
+[project]
+name = "shop"
+revision = "1.0"
+
+[profiles.default]
+DEPLOY_KUBECONFIG = { description = "Kubeconfig for previews" }
+
+[profiles.production]
+DEPLOY_KUBECONFIG = { description = "Kubeconfig for production" }
+```
+
+The Machine has to offer `nix-build` and `image-build`. When the cluster's API has
+a private address, name it in the Machine's `allow_networks`: Checks do not reach
+inner networks otherwise. Nothing else in the cluster has to be reachable.
+
+**Apps with secrets of their own.** A shared Check cannot take a list of secrets.
+An app that uses `variables.NAME` in `deploy.nix`, or whose image is private, has
+the Check in its own file:
+
+```toml
+[check.live]
+when = ["main"]
+shell = { nix = ["kubectl", "jq", "curl", "openssh", "buildah", "rclone"] }
+machine = { features = ["nix-build", "image-build"] }
+secrets = ["DEPLOY_KUBECONFIG", "SESSION_KEY", "REGISTRY_PULL_USER", "REGISTRY_PULL_PASSWORD"]
+secret_profile = "production"
+reads = ["push"]
+environment = { name = "production", url = "https://shop.example.com" }
+env = { PUSH_ROOT_DOMAIN = "example.com" }
+run = '''
+git clone --quiet --depth 1 --branch 1.3.0 "$PILE_URL/$PILE_ORG/push.git" /tmp/push
+bash /tmp/push/ci/run-pile.sh deploy
+'''
+```
+
+For a preview, use `when = ["thread"]`, leave `secret_profile` out, and set
+`environment = { name = "review/{branch}", stop = "…" }`, where `stop` has the
+same lines with `run-pile.sh stop`. The name has to begin with `review/`: that
+makes it a preview. A deploy that is not one runs on the default branch only.
+
+- Images go to Pile's registry, below the repository. `REGISTRY_PULL_PASSWORD` is
+  a Pile token that may read the repository, and `REGISTRY_PULL_USER` any name.
+  Without them the cluster gets the token of the run, which ends with it: a pod
+  that moves to another node later cannot pull its image.
+- Pile gives secrets as values, GitLab gives some as files. Name those that the
+  app's build wants as files in `env`: `PUSH_SECRET_FILES = "CRAM_RELEASE_KEY"`.
+- `DEPLOY_HOST` and `DEPLOY_SSH_PRIVATE_KEY` work as on GitLab.
+- `nixpkgs#…` in a build is the nixpkgs Push is locked to.
+
+`ci/lib/ci-env.sh` is the only place where the deploy reads `CI_*` or `PILE_*`.
+
 ## One-VM installs
 
 For a product other people run on their own VM. Describe the public setup in a
@@ -248,7 +334,8 @@ the new one. [Cram](https://cram.slopkit.dev) can sign its apps with the same ke
 
 **What runs.** Each component is a Podman unit (`image`) or, with
 `cram = { domain, channel, args }`, a Cram binary as a sandboxed systemd
-service, which must listen on `127.0.0.1` and its `port`. Only Caddy is
+service, which must listen on `127.0.0.1` and its `port`. For an app released from
+Pile, set `cram.url` to its `update_url` instead of `domain`. Only Caddy is
 reachable from outside. It gets a Let's Encrypt certificate for the domain, or a
 short-lived one for the bare IPv4 address.
 
@@ -278,7 +365,21 @@ data. `sudo SLOPKIT_HOST=notes.example.com slopkit-install` moves the VM to
 a domain; `SLOPKIT_TLS=internal` uses a self-signed certificate on a private
 network. `sudo apt remove slopkit-<name>` stops the app and keeps its data.
 
-**Limits.** One app per VM, and no `postgres`, `objectStorage`, `sso`,
+**Postgres.** `app.postgres.enable = true` runs a Postgres next to the app, and
+every component gets the same variables as on the cluster: `DATABASE_URL`,
+`POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD`. The password is made on the
+VM; `variables.POSTGRES_PASSWORD` puts it into other values. The database is not
+reachable from outside of the VM. It starts before the app, gets the fixes of its
+major version with the daily update, and its data is in the Podman volume
+`slopkit-postgres`. `vm.postgresVersion` (18) is the major version. Do not change
+it once people have installed the app: a VM with data refuses the new setup and
+keeps running as it is. Nothing makes backups; for a copy by hand:
+
+```console
+$ sudo podman exec slopkit-postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > copy.sql
+```
+
+**Limits.** One app per VM, and no `objectStorage`, `sso`,
 `replicas`, `resources`, `extraPorts` or static apps: setting one is an error.
 List the Debian packages your app needs in `vm.packages`; `vm.setup` runs inside
 an upgrade and cannot use apt. The templates are linted
@@ -288,7 +389,7 @@ cloud account yet.
 `test/vm-install.sh <vm.nix> [path]` boots a stock Ubuntu 26.04 image with the
 generated cloud-init in KVM and checks HTTPS, a second install and a reboot.
 `test/vm-update.sh` feeds a VM good and broken releases, `test/vm-package.sh` new
-versions of the package.
+versions of the package, and `test/vm-postgres.sh` checks the database.
 
 ## Local development
 

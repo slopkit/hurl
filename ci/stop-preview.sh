@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tear down a GitLab preview environment. Refuses to run unless this is a preview.
+# Tear down a preview environment. Refuses to run unless this is a preview.
 # For static previews, purge S3 objects before deleting the S3Bucket.
 set -euo pipefail
 
@@ -34,7 +34,7 @@ if [ -z "$APP_NAME" ] && [ -n "${DEPLOY_NIX:-}" ]; then
   if [ "$APP_TYPE" = "static" ]; then
     preview_limit="$(push_preview_name_limit "${PUSH_PREVIEW_ROOT_DOMAIN:-${PUSH_ROOT_DOMAIN:-}}")"
   fi
-  APP_NAME="$(push_preview_app_name "$base_name" "${CI_COMMIT_REF_SLUG:-${CI_ENVIRONMENT_SLUG:-preview}}" "$preview_limit")"
+  APP_NAME="$(push_preview_app_name "$base_name" "$(ci_preview_slug)" "$preview_limit")"
   echo "Preview app (from $DEPLOY_NIX): $APP_NAME"
 fi
 

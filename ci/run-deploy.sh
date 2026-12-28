@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GitLab CI entrypoint: resolve SlopKit Push ci scripts, configure target, run deploy.sh.
+# CI entrypoint: resolve SlopKit Push ci scripts, configure target, run deploy.sh.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
@@ -11,7 +11,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [ "${PUSH_PREVIEW:-}" = "1" ] && push_preview_mr_gone; then
   echo "The merge request of ${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME} is merged or closed; not deploying a preview." >&2
-  : > "${CI_PROJECT_DIR:-.}/push-environment.env"
+  : > "$(ci_project_dir)/push-environment.env"
   exit 0
 fi
 

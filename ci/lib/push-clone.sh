@@ -1,5 +1,7 @@
 # Shared SlopKit Push resolution for CI.
 # Prefetch the Push flake into the nix store (cached after the first job on a SHA).
+# shellcheck source=ci-env.sh
+. "$(dirname "${BASH_SOURCE[0]}")/ci-env.sh"
 
 push_is_usable_tree() {
   local dir="${1:-}"
@@ -32,7 +34,9 @@ push_existing_tree() {
 # Give Nix the job token, in a file of this job: ~/.config/nix/nix.conf on a
 # shell runner is shared by every job.
 push_ensure_nix_access() {
-  [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ] || return 0
+  local token
+  token="$(ci_nix_access_token)"
+  [ -n "$token" ] || return 0
   if [ -f "${NIX_USER_CONF_FILES:-}" ] && grep -q '^access-tokens' "$NIX_USER_CONF_FILES"; then
     return 0
   fi
@@ -40,7 +44,7 @@ push_ensure_nix_access() {
   export NIX_USER_CONF_FILES
   {
     echo "experimental-features = nix-command flakes"
-    printf 'access-tokens = %s=%s\n' "$CI_SERVER_HOST" "$CI_JOB_TOKEN"
+    printf 'access-tokens = %s\n' "$token"
   } >"$NIX_USER_CONF_FILES"
 }
 
@@ -72,8 +76,8 @@ push_flake_installable() {
         return 1
         ;;
     esac
-  elif [ -n "${CI_SERVER_HOST:-}" ]; then
-    base="git+https://${CI_SERVER_HOST}/${project}"
+  elif [ -n "$(ci_gitlab_host)" ]; then
+    base="git+https://$(ci_gitlab_host)/${project}"
   else
     echo "ERROR: Cannot fetch SlopKit Push (set PUSH_FLAKE, PUSH_CLONE_URL, or run in GitLab CI)" >&2
     return 1

@@ -101,6 +101,51 @@ static_s3_runner_endpoint() {
   static_s3_rewrite_cluster_dns "$secret_endpoint" "$ip"
 }
 
+# Sets STATIC_S3_ENDPOINT for a bucket whose Secret names the address $1. A
+# runner on the node reaches the cluster's inside; from anywhere else, such as a
+# Check in Pile, the way goes through the cluster's API until
+# static_s3_disconnect.
+static_s3_connect() {
+  local secret_endpoint="$1" ns_svc port local_port log
+  STATIC_S3_FORWARD=""
+  STATIC_S3_ENDPOINT="$(static_s3_runner_endpoint "$secret_endpoint")"
+  [ -z "${PUSH_S3_ENDPOINT:-}" ] && command -v curl >/dev/null 2>&1 || return 0
+  # Any answer will do, also "access denied".
+  if curl -s -o /dev/null --connect-timeout 5 --max-time 15 "$STATIC_S3_ENDPOINT"; then
+    return 0
+  fi
+  ns_svc="$(static_s3_cluster_ns_svc "$secret_endpoint")" || return 0
+  port="${secret_endpoint#*://}"
+  port="${port%%/*}"
+  case "$port" in
+    *:*) port="${port##*:}" ;;
+    *) port=80 ;;
+  esac
+
+  echo "  $STATIC_S3_ENDPOINT does not answer here; going through the cluster's API"
+  log="$(mktemp)"
+  kubectl port-forward -n "${ns_svc%% *}" "svc/${ns_svc#* }" ":$port" >"$log" 2>&1 &
+  STATIC_S3_FORWARD=$!
+  for _ in $(seq 1 75); do
+    local_port="$(sed -n 's/^Forwarding from 127\.0\.0\.1:\([0-9]*\) .*/\1/p' "$log")"
+    if [ -n "$local_port" ]; then
+      STATIC_S3_ENDPOINT="http://127.0.0.1:$local_port"
+      break
+    fi
+    kill -0 "$STATIC_S3_FORWARD" 2>/dev/null || break
+    sleep 0.2
+  done
+  [ -n "$local_port" ] || cat "$log" >&2
+  rm -f "$log"
+}
+
+static_s3_disconnect() {
+  [ -n "${STATIC_S3_FORWARD:-}" ] || return 0
+  kill "$STATIC_S3_FORWARD" 2>/dev/null || true
+  wait "$STATIC_S3_FORWARD" 2>/dev/null || true
+  STATIC_S3_FORWARD=""
+}
+
 static_s3_try_direct() {
   local namespace="$1" secret="$2" app_dir="$3" paths_json="$4"
   local json endpoint bucket region access secret_key stage relpath src parent
@@ -117,12 +162,13 @@ static_s3_try_direct() {
   bucket="$(static_s3_secret_field "$json" BUCKET)" || return 1
   region="$(static_s3_secret_field "$json" AWS_DEFAULT_REGION || true)"
   region="${region:-garage}"
-  endpoint="$(static_s3_runner_endpoint "$endpoint")"
+  static_s3_connect "$endpoint"
+  endpoint="$STATIC_S3_ENDPOINT"
 
   echo "  endpoint: $endpoint"
   stage="$(mktemp -d)"
   # shellcheck disable=SC2064
-  trap "rm -rf $(printf '%q' "$stage")" RETURN
+  trap "rm -rf $(printf '%q' "$stage"); static_s3_disconnect; trap - RETURN" RETURN
 
   while IFS= read -r relpath; do
     [ -n "$relpath" ] || continue
@@ -172,7 +218,8 @@ static_s3_purge_bucket() {
   bucket="$(static_s3_secret_field "$json" BUCKET || static_s3_secret_field "$json" S3_BUCKET)" || return 1
   region="$(static_s3_secret_field "$json" AWS_DEFAULT_REGION || true)"
   region="${region:-garage}"
-  endpoint="$(static_s3_runner_endpoint "$endpoint")"
+  static_s3_connect "$endpoint"
+  endpoint="$STATIC_S3_ENDPOINT"
 
   echo "  purging s3://${bucket} at $endpoint"
   export RCLONE_CONFIG_DST_TYPE=s3
@@ -186,7 +233,10 @@ static_s3_purge_bucket() {
   # the error aborted the stop before the CRs were deleted). Once the bucket is
   # empty, deleting the preview's S3Bucket lets the s3-operator remove the
   # Garage bucket and its key.
-  static_s3_rclone delete "dst:${bucket}" --s3-endpoint "$endpoint"
+  local rc=0
+  static_s3_rclone delete "dst:${bucket}" --s3-endpoint "$endpoint" || rc=$?
+  static_s3_disconnect
+  return "$rc"
 }
 
 static_s3_upload_via_pod() {

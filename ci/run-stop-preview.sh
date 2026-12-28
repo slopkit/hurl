@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GitLab CI entrypoint for stopping a preview environment.
+# CI entrypoint for stopping a preview environment.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"

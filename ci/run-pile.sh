@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Entrypoint for a Check in Pile, `run-pile.sh deploy` or `run-pile.sh stop`:
+# the GitLab jobs' scripts, with what a shell runner has there set up first.
+# See .pile/shared/ and "Deploying from Pile" in docs/guide.md.
+#
+#   PUSH_SECRET_FILES  names of secrets that the app's build wants as files
+set -euo pipefail
+
+ci_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PUSH_FLAKE="$(dirname "$ci_dir")"
+export PUSH_FLAKE PUSH_CLONE_DIR="$PUSH_FLAKE"
+export CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-/pile/in/bin/pile-buildah}"
+
+# A Check has no channel for `<nixpkgs>`, and `nixpkgs#…` would be whatever is
+# newest today. Both are what Push itself is locked to.
+nixpkgs="$(nix eval --impure --raw --expr "(builtins.getFlake \"$PUSH_FLAKE\").inputs.nixpkgs.outPath")"
+export NIX_PATH="nixpkgs=$nixpkgs"
+nix registry add nixpkgs "path:$nixpkgs"
+
+# Dockerfiles say `FROM nginx`, which only means Docker Hub where this is set.
+conf="${XDG_CONFIG_HOME:-$HOME/.config}/containers/registries.conf"
+if [ ! -e "$conf" ]; then
+  mkdir -p "$(dirname "$conf")"
+  echo 'unqualified-search-registries = ["docker.io"]' >"$conf"
+fi
+
+# GitLab gives such a secret as a file, Pile as its value. /tmp is this Check's
+# own and goes with it.
+for name in DEPLOY_KUBECONFIG ${PUSH_SECRET_FILES:-}; do
+  value="$(printenv "$name" || true)"
+  if [ -n "$value" ] && [ ! -f "$value" ]; then
+    file="$(mktemp)"
+    printf '%s\n' "$value" >"$file"
+    export "$name=$file"
+  fi
+done
+
+case "${1:-}" in
+  deploy)
+    bash "$ci_dir/run-deploy.sh"
+    # In the same Check, so the environment is up when the app is.
+    exec bash "$ci_dir/run-wait.sh"
+    ;;
+  stop) exec bash "$ci_dir/run-stop-preview.sh" ;;
+  *)
+    echo "Usage: run-pile.sh deploy|stop" >&2
+    exit 2
+    ;;
+esac

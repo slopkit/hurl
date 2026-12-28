@@ -47,7 +47,7 @@ load_wait_app() {
       if [ "$APP_TYPE" = "static" ]; then
         preview_limit="$(push_preview_name_limit "${PUSH_PREVIEW_ROOT_DOMAIN:-${PUSH_ROOT_DOMAIN:-}}")"
       fi
-      APP_NAME="$(push_preview_app_name "$APP_NAME" "${CI_COMMIT_REF_SLUG:-${CI_ENVIRONMENT_SLUG:-preview}}" "$preview_limit")"
+      APP_NAME="$(push_preview_app_name "$APP_NAME" "$(ci_preview_slug)" "$preview_limit")"
     fi
   fi
 }
@@ -125,7 +125,7 @@ wait_deployment() {
 renew_job_token_pull_secret() {
   local ns="$1" stuck
   [ -z "${REGISTRY_PULL_USER:-}" ] || return 0
-  [ -n "${CI_REGISTRY_PASSWORD:-}" ] || return 0
+  [ -n "$(ci_registry_password)" ] || return 0
   APP_NAME="$ns" ensure_registry_pull_secret >/dev/null 2>&1 || return 0
   stuck="$(kubectl get pods -n "$ns" -o json 2>/dev/null | jq -r '
     .items[]

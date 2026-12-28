@@ -1,24 +1,27 @@
 #!/usr/bin/env bash
 # Ensure a docker-registry pull secret exists in the app namespace.
 # Expects APP_NAME. Skips static S3 deploys (APP_TYPE=static).
-# Optional: REGISTRY_PULL_USER/PASSWORD, CI_REGISTRY*, REGISTRY_PULL_SERVER.
+# Optional: REGISTRY_PULL_USER/PASSWORD, REGISTRY_PULL_SERVER; else the run's own
+# registry sign-in (lib/ci-env.sh).
+# shellcheck source=lib/ci-env.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/ci-env.sh"
 
 registry_host() {
-  local url="${1:-${CI_REGISTRY:-}}"
+  local url="${1:-$(ci_registry)}"
   printf '%s' "${url%%/*}"
 }
 
 resolve_registry_pull_credentials() {
   if [ -n "${REGISTRY_PULL_USER:-}" ] && [ -n "${REGISTRY_PULL_PASSWORD:-}" ]; then
-    REGISTRY_PULL_SERVER="${REGISTRY_PULL_SERVER:-$(registry_host "${CI_REGISTRY:-}")}"
+    REGISTRY_PULL_SERVER="${REGISTRY_PULL_SERVER:-$(registry_host)}"
     return 0
   fi
-  if [ -n "${CI_REGISTRY:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ]; then
-    echo "WARNING: REGISTRY_PULL_USER/REGISTRY_PULL_PASSWORD not set; using CI job token." >&2
-    echo "Job tokens expire when the pipeline finishes — set a deploy token on the slopkit group." >&2
-    REGISTRY_PULL_USER="${CI_REGISTRY_USER:-gitlab-ci-token}"
-    REGISTRY_PULL_PASSWORD="$CI_REGISTRY_PASSWORD"
-    REGISTRY_PULL_SERVER="$(registry_host "$CI_REGISTRY")"
+  if [ -n "$(ci_registry)" ] && [ -n "$(ci_registry_password)" ]; then
+    echo "WARNING: REGISTRY_PULL_USER/REGISTRY_PULL_PASSWORD not set; using the token of this run." >&2
+    echo "It ends with the run, and a pod that pulls later is refused: set both to a token that may read the images, such as a GitLab deploy token." >&2
+    REGISTRY_PULL_USER="$(ci_registry_user)"
+    REGISTRY_PULL_PASSWORD="$(ci_registry_password)"
+    REGISTRY_PULL_SERVER="$(registry_host)"
     return 0
   fi
   return 1

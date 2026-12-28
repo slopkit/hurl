@@ -67,7 +67,9 @@ cat >"$WORKDIR/bin/rclone" <<RCLONE
 echo "rclone \$*" >>"$WORKDIR/logs/rclone"
 exit 0
 RCLONE
-chmod +x "$WORKDIR/bin/kubectl" "$WORKDIR/bin/rclone"
+# The cluster's inside answers.
+printf '#!/bin/sh\nexit 0\n' >"$WORKDIR/bin/curl"
+chmod +x "$WORKDIR/bin/kubectl" "$WORKDIR/bin/rclone" "$WORKDIR/bin/curl"
 export PATH="$WORKDIR/bin:$PATH"
 
 if PUSH_PREVIEW=0 PUSH_APP_NAME=example-static PUSH_APP_TYPE=static \
