@@ -18,6 +18,7 @@ tests=(
   test/validate-deploy-env.sh
   test/apply-manifests.sh
   test/push-clone.sh
+  test/nix-ci-conf.sh
   test/build-push-image.sh
 )
 

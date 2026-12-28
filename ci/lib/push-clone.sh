@@ -29,17 +29,19 @@ push_existing_tree() {
   return 1
 }
 
+# Give Nix the job token, in a file of this job: ~/.config/nix/nix.conf on a
+# shell runner is shared by every job.
 push_ensure_nix_access() {
   [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ] || return 0
-  mkdir -p "${HOME}/.config/nix"
-  local conf="${HOME}/.config/nix/nix.conf"
-  if [ -f "$conf" ] && grep -q '^access-tokens' "$conf"; then
+  if [ -f "${NIX_USER_CONF_FILES:-}" ] && grep -q '^access-tokens' "$NIX_USER_CONF_FILES"; then
     return 0
   fi
+  NIX_USER_CONF_FILES="$(mktemp)"
+  export NIX_USER_CONF_FILES
   {
     echo "experimental-features = nix-command flakes"
     printf 'access-tokens = %s=%s\n' "$CI_SERVER_HOST" "$CI_JOB_TOKEN"
-  } >>"$conf"
+  } >"$NIX_USER_CONF_FILES"
 }
 
 # Flake installable for nix flake prefetch (git+https://...?rev=SHA).

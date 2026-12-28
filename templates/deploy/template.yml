@@ -87,12 +87,13 @@ spec:
                 if [ -n "$sha" ]; then url="${url}?rev=${sha}"; else url="${url}?ref=${ref:-main}"; fi
                 ;;
             esac
-            mkdir -p "${HOME}/.config/nix"
+            # A file of this job: ~/.config/nix/nix.conf on a shell runner is
+            # shared by every job.
             if [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_SERVER_HOST:-}" ]; then
-              if [ ! -f "${HOME}/.config/nix/nix.conf" ] || ! grep -q '^access-tokens' "${HOME}/.config/nix/nix.conf"; then
-                printf 'experimental-features = nix-command flakes\naccess-tokens = %s=%s\n' \
-                  "$CI_SERVER_HOST" "$CI_JOB_TOKEN" >> "${HOME}/.config/nix/nix.conf"
-              fi
+              NIX_USER_CONF_FILES="$(mktemp)"
+              export NIX_USER_CONF_FILES
+              printf 'experimental-features = nix-command flakes\naccess-tokens = %s=%s\n' \
+                "$CI_SERVER_HOST" "$CI_JOB_TOKEN" > "$NIX_USER_CONF_FILES"
             fi
             tmp="$(mktemp)"
             nix flake prefetch --json "$url" >"$tmp"
