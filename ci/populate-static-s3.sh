@@ -144,7 +144,16 @@ static_s3_try_direct() {
   export RCLONE_CONFIG_DST_ENDPOINT="$endpoint"
   export RCLONE_CONFIG_DST_REGION="$region"
   export RCLONE_CONFIG_DST_FORCE_PATH_STYLE=true
-  static_s3_rclone copy "$stage" "dst:${bucket}" --s3-endpoint "$endpoint"
+  # Astro puts a content hash in every /_astro file name, so browsers may keep
+  # these files for good. They go first: no page may point at a missing file.
+  # --ignore-times uploads them on every deploy: for a file that only has a new
+  # mtime, rclone rewrites the metadata and Garage drops the header.
+  # The caller's `if` turns off set -e, hence `|| return 1`.
+  if [ -d "$stage/_astro" ]; then
+    static_s3_rclone copy "$stage/_astro" "dst:${bucket}/_astro" --s3-endpoint "$endpoint" \
+      --ignore-times --header-upload "Cache-Control: public, max-age=31536000, immutable" || return 1
+  fi
+  static_s3_rclone copy "$stage" "dst:${bucket}" --s3-endpoint "$endpoint" --exclude "/_astro/**"
 }
 
 static_s3_purge_bucket() {
@@ -229,7 +238,12 @@ static_s3_upload_via_pod() {
     export RCLONE_CONFIG_DST_ENDPOINT="$AWS_ENDPOINT_URL"
     export RCLONE_CONFIG_DST_REGION="${AWS_DEFAULT_REGION:-garage}"
     export RCLONE_CONFIG_DST_FORCE_PATH_STYLE=true
-    rclone copy /tmp/content "dst:${BUCKET}"
+    # Same two steps as static_s3_try_direct.
+    if [ -d /tmp/content/_astro ]; then
+      rclone copy /tmp/content/_astro "dst:${BUCKET}/_astro" \
+        --ignore-times --header-upload "Cache-Control: public, max-age=31536000, immutable"
+    fi
+    rclone copy /tmp/content "dst:${BUCKET}" --exclude "/_astro/**"
   '
 
   kubectl delete pod "$loader" -n "$namespace" --wait=false >/dev/null

@@ -77,6 +77,18 @@ if [[ "\$args" == *" run "* ]]; then
   echo run >>"$WORKDIR/logs/kubectl-run"
   exit 0
 fi
+# The loader pod's /tmp/content is $WORKDIR/pod here.
+if [ "\$1" = exec ]; then
+  while [ "\$1" != "--" ]; do shift; done
+  shift
+  args=()
+  for arg in "\$@"; do args+=("\${arg//\/tmp\/content/$WORKDIR/pod}"); done
+  RCLONE_FAIL= BUCKET=bucket AWS_ENDPOINT_URL=http://garage AWS_ACCESS_KEY_ID=gk AWS_SECRET_ACCESS_KEY=sk \
+    PATH="$WORKDIR/bin:\$PATH" exec "\${args[@]}"
+fi
+if [ "\$1" = cp ]; then
+  cp "\$2" "$WORKDIR/pod/\${3#*:/tmp/content/}"
+fi
 exit 0
 EOF
 
@@ -133,5 +145,35 @@ if [ ! -f "$WORKDIR/logs/kubectl-run" ]; then
   fail "missing rclone should fall back to kubectl run"
 fi
 echo "ok: missing rclone falls back to in-cluster pod"
+
+# rclone's copy commands with the source directory and endpoint cut out.
+copies() {
+  grep '^rclone copy' "$WORKDIR/logs/rclone" \
+    | sed -E "s#$WORKDIR/pod|/[^ ]*/tmp\.[^/ ]+#SRC#; s# --s3-endpoint [^ ]+##"
+}
+assets_copy='rclone copy SRC/_astro dst:bucket/_astro --ignore-times --header-upload Cache-Control: public, max-age=31536000, immutable'
+rest_copy='rclone copy SRC dst:bucket --exclude /_astro/**'
+
+mkdir -p "$WORKDIR/app/_astro"
+printf 'body{}\n' >"$WORKDIR/app/_astro/Layout.DXsN-8Ur.css"
+ASTRO_PATHS_JSON='["_astro/Layout.DXsN-8Ur.css","index.html"]'
+
+: >"$WORKDIR/logs/rclone"
+populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$ASTRO_PATHS_JSON"
+assert_eq "direct upload sends /_astro first, with a long cache" \
+  "$(copies)" "$assets_copy"$'\n'"$rest_copy"
+
+rm -rf "$WORKDIR/pod" "$WORKDIR/logs/kubectl-run"
+: >"$WORKDIR/logs/rclone"
+RCLONE_FAIL=1 populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$ASTRO_PATHS_JSON"
+# The first line is the direct attempt: its failure must not go on to the pages.
+assert_eq "failed /_astro upload stops the direct path; the pod uploads /_astro first" \
+  "$(copies)" "$assets_copy"$'\n'"$assets_copy"$'\n'"$rest_copy"
+
+rm -rf "$WORKDIR/pod"
+: >"$WORKDIR/logs/rclone"
+RCLONE_FAIL=1 populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$PATHS_JSON"
+assert_eq "a site without /_astro is one copy on both paths" \
+  "$(copies)" "$rest_copy"$'\n'"$rest_copy"
 
 echo "All static S3 upload tests passed."
