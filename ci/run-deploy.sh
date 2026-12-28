@@ -10,7 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/preview-mr.sh"
 
 if [ "${PUSH_PREVIEW:-}" = "1" ] && push_preview_mr_gone; then
-  echo "Source branch ${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME} is gone (MR merged or closed); not deploying a preview." >&2
+  echo "The merge request of ${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME} is merged or closed; not deploying a preview." >&2
   : > "${CI_PROJECT_DIR:-.}/push-environment.env"
   exit 0
 fi
