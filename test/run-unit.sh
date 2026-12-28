@@ -11,6 +11,7 @@ tests=(
   test/eval-manifests.sh
   test/vm-files.sh
   test/preview.sh
+  test/preview-mr.sh
   test/deploy-branch-guard.sh
   test/wait-rollout.sh
   test/populate-static-s3.sh

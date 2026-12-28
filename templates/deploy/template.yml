@@ -198,6 +198,16 @@ spec:
 
 .push:stop-review:
   extends: .push:cluster
+  # GitLab reports a failed `git fetch` as script_failure too, and nothing runs
+  # this job again after the merge: a preview it misses stays. Stopping twice is
+  # harmless.
+  retry:
+    max: 2
+    when:
+      - script_failure
+      - runner_system_failure
+      - scheduler_failure
+      - api_failure
   variables:
     PUSH_PREVIEW: "1"
   script:

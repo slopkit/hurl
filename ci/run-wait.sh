@@ -18,7 +18,7 @@ WAIT_SCRIPT="${ci_dir}/wait-rollout.sh"
 # The MR was merged or closed while this preview deployed. GitLab's merge-time
 # stop either found no environment yet or raced the deploy, so tear it down.
 if [ "${PUSH_PREVIEW:-}" = "1" ] && push_preview_mr_gone; then
-  echo "Source branch ${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME} is gone (MR merged or closed); removing the preview instead of waiting." >&2
+  echo "The merge request of ${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME} is merged or closed; removing the preview instead of waiting." >&2
   exec bash "${ci_dir}/stop-preview.sh"
 fi
 
