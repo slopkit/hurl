@@ -1,9 +1,6 @@
 # A preview for every Thread as a Pile Check, gone when the Thread settles. See
 # "Deploying from Pile" in docs/guide.md.
 
-[input.version]
-about = "Tag or commit of push to deploy with. Name the same one as `version` in [use]"
-
 [input.push]
 about = "Path of push's repository in this Organisation"
 default = "push"
@@ -23,6 +20,10 @@ default = "review/{branch}"
 about = "Secret with the kubeconfig of the cluster. Its profile is `default`, so code of every Thread can read it: give it an account that may do no more than previews need"
 default = "DEPLOY_KUBECONFIG"
 
+[input.secrets]
+about = "Further secrets that the app needs, such as the names behind `variables.NAME` in deploy.nix. Their profile is `default`, so code of every Thread can read them"
+default = []
+
 [input.after]
 about = "Check that has to pass first"
 default = ""
@@ -32,14 +33,14 @@ needs = ["{{input.after}}"]
 when = ["thread"]
 shell = { nix = ["kubectl", "jq", "curl", "openssh", "buildah", "rclone"] }
 machine = { features = ["nix-build", "image-build"] }
-secrets = ["{{input.kubeconfig}}"]
+secrets = ["{{input.kubeconfig}}", "{{input.secrets}}"]
 reads = ["{{input.push}}"]
 timeout = "1h"
 env = { DEPLOY_NIX = "{{input.deploy_nix}}", PUSH_ROOT_DOMAIN = "{{input.root_domain}}" }
 run = '''
 push="$(mktemp -d)/push"
 git clone --quiet "$PILE_URL/$PILE_ORG/{{input.push}}.git" "$push"
-git -C "$push" -c advice.detachedHead=false checkout --quiet "{{input.version}}"
+git -C "$push" -c advice.detachedHead=false checkout --quiet "{{use.version}}"
 DEPLOY_KUBECONFIG="${{input.kubeconfig}}" bash "$push/ci/run-pile.sh" deploy
 '''
 
@@ -49,6 +50,6 @@ name = "{{input.environment}}"
 stop = '''
 push="$(mktemp -d)/push"
 git clone --quiet "$PILE_URL/$PILE_ORG/{{input.push}}.git" "$push"
-git -C "$push" -c advice.detachedHead=false checkout --quiet "{{input.version}}"
+git -C "$push" -c advice.detachedHead=false checkout --quiet "{{use.version}}"
 DEPLOY_KUBECONFIG="${{input.kubeconfig}}" bash "$push/ci/run-pile.sh" stop
 '''

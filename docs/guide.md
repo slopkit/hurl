@@ -186,17 +186,17 @@ Pile runs Checks instead of CI jobs. The deploy is the same: the same
 from = "push"
 version = "1.3.0"            # a tag or commit of push
 file = "deploy"
-with = { version = "1.3.0", root_domain = "example.com", url = "https://shop.example.com" }
+with = { root_domain = "example.com", url = "https://shop.example.com" }
 
 [use.push]
 from = "push"
 version = "1.3.0"
 file = "preview"
-with = { version = "1.3.0", root_domain = "example.com" }
+with = { root_domain = "example.com" }
 ```
 
-The version stands there twice because a shared Check cannot see which version
-of itself it is. Further inputs: `deploy_nix`, `environment`, `kubeconfig`,
+`version` is the tag or commit of push for both, the file and the scripts it runs.
+Further inputs: `secrets` (see below), `deploy_nix`, `environment`, `kubeconfig`,
 `after` (a Check that has to pass first) and `push` (the path of Push's
 repository).
 
@@ -225,37 +225,27 @@ The Machine has to offer `nix-build` and `image-build`. When the cluster's API h
 a private address, name it in the Machine's `allow_networks`: Checks do not reach
 inner networks otherwise. Nothing else in the cluster has to be reachable.
 
-**Apps with secrets of their own.** A shared Check cannot take a list of secrets.
-An app that uses `variables.NAME` in `deploy.nix`, or whose image is private, has
-the Check in its own file:
+**Apps with secrets of their own.** Name the secrets that the app reads through
+`variables.NAME` in `deploy.nix` in `secrets`, and those of a private image as
+well. For `deploy` they come from the profile `production`, for `preview` from
+`default`:
 
 ```toml
-[check.live]
-when = ["main"]
-shell = { nix = ["kubectl", "jq", "curl", "openssh", "buildah", "rclone"] }
-machine = { features = ["nix-build", "image-build"] }
-secrets = ["DEPLOY_KUBECONFIG", "SESSION_KEY", "REGISTRY_PULL_USER", "REGISTRY_PULL_PASSWORD"]
-secret_profile = "production"
-reads = ["push"]
-environment = { name = "production", url = "https://shop.example.com" }
-env = { PUSH_ROOT_DOMAIN = "example.com" }
-run = '''
-git clone --quiet --depth 1 --branch 1.3.0 "$PILE_URL/$PILE_ORG/push.git" /tmp/push
-bash /tmp/push/ci/run-pile.sh deploy
-'''
+with = { root_domain = "example.com", url = "https://shop.example.com", secrets = ["SESSION_KEY", "REGISTRY_PULL_USER", "REGISTRY_PULL_PASSWORD"] }
 ```
 
-For a preview, use `when = ["thread"]`, leave `secret_profile` out, and set
-`environment = { name = "review/{branch}", stop = "…" }`, where `stop` has the
-same lines with `run-pile.sh stop`. The name has to begin with `review/`: that
-makes it a preview. A deploy that is not one runs on the default branch only.
+A Check that needs more than the inputs offer goes into the app's own file: copy
+the one from `.pile/shared/` and put values where it has `{{…}}`. The name of a preview's environment
+has to begin with `review/`: that makes it a preview. A deploy that is not one
+runs on the default branch only.
 
 - Images go to Pile's registry, below the repository. `REGISTRY_PULL_PASSWORD` is
   a Pile token that may read the repository, and `REGISTRY_PULL_USER` any name.
   Without them the cluster gets the token of the run, which ends with it: a pod
   that moves to another node later cannot pull its image.
 - Pile gives secrets as values, GitLab gives some as files. Name those that the
-  app's build wants as files in `env`: `PUSH_SECRET_FILES = "CRAM_RELEASE_KEY"`.
+  app's build wants as files in the `env` of a Check of your own:
+  `PUSH_SECRET_FILES = "CRAM_RELEASE_KEY"`.
 - `DEPLOY_HOST` and `DEPLOY_SSH_PRIVATE_KEY` work as on GitLab.
 - `nixpkgs#…` in a build is the nixpkgs Push is locked to.
 
