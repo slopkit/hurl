@@ -20,7 +20,7 @@ trap 'rm -rf "$WORKDIR"' EXIT
 
 # Only what a test names counts, also when these tests run in CI themselves.
 while IFS= read -r name; do
-  case "$name" in CI_* | PILE | PILE_* | PUSH_*) unset "$name" ;; esac
+  case "$name" in CI_* | PILE | PILE_* | PUSH_* | REGISTRY_* | DOCKER_* | DEPLOY_*) unset "$name" ;; esac
 done < <(compgen -e)
 
 # A stand-in for Pile's git: file://<work>/pile/acme/tools/Shop.git
