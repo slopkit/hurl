@@ -9,6 +9,9 @@ rec {
   # The address people reach the VM at: its domain or its public IPv4.
   hostVariable = "SLOPKIT_HOST";
 
+  # Made on the VM for `app.postgres.enable`.
+  postgresPassword = "POSTGRES_PASSWORD";
+
   mark = name: "@@push-variable:${name}@@";
 
   # [ "literal" { variable = "NAME"; } ... ]

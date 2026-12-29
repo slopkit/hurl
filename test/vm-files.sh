@@ -33,8 +33,9 @@ assert_eq() {
 
 bash "$ROOT/ci/vm-files.sh" "$FIXTURES/vm-container.nix" "$work/container" >/dev/null
 bash "$ROOT/ci/vm-files.sh" "$FIXTURES/vm-cram.nix" "$work/cram" >/dev/null
+bash "$ROOT/ci/vm-files.sh" "$FIXTURES/vm-postgres.nix" "$work/postgres" >/dev/null
 
-for dir in container cram; do
+for dir in container cram postgres; do
   dpkg-deb --raw-extract "$work/$dir"/apt/*.deb "$work/$dir/package"
   for script in DEBIAN/postinst DEBIAN/prerm DEBIAN/postrm usr/sbin/slopkit-install usr/sbin/slopkit-update; do
     sh -n "$work/$dir/package/$script" || fail "$dir $script does not parse"
@@ -63,6 +64,31 @@ assert_contains "cram env is quoted for systemd" "$install" 'env_quoted TOKENS '
 assert_contains "cram update" "$work/cram/package/usr/sbin/slopkit-update" "update_cram slopkit-reports reports ''"
 assert_contains "container update" "$work/container/package/usr/sbin/slopkit-update" \
   "update_container slopkit-web docker.io/library/nginx:alpine http://127.0.0.1:20081/"
+
+units="$work/postgres/package/usr/share/containers/systemd"
+install="$work/postgres/package/usr/sbin/slopkit-install"
+assert_contains "database keeps its data" "$units/slopkit-postgres.container" "Volume=slopkit-postgres:/var/lib/postgresql"
+assert_contains "database has a name on the app's network" "$units/slopkit-postgres.container" "--network-alias=postgres"
+if grep -q PublishPort "$units/slopkit-postgres.container"; then fail "the database has a port no app needs"; fi
+assert_contains "app starts after the database" "$units/slopkit-api.container" "After=network-online.target slopkit-postgres.service"
+assert_contains "database password is made on the VM" "$install" "generate POSTGRES_PASSWORD"
+assert_contains "same variables as on the cluster" "$install" \
+  "env_raw DATABASE_URL postgres://my_data:\"\$secret_POSTGRES_PASSWORD\"'@postgres:5432/my_data?sslmode=disable'"
+assert_contains "database updates" "$work/postgres/package/usr/sbin/slopkit-update" \
+  "update_container slopkit-postgres docker.io/library/postgres:18 ''"
+assert_contains "removal stops the database" "$work/postgres/package/DEBIAN/prerm" "slopkit-postgres.service"
+for app in container cram; do
+  if grep -rq postgres "$work/$app/package"; then fail "$app has a database it did not ask for"; fi
+done
+
+sed 's|domain = "reports.example.com";|url = "https://pile.example.com/pkg/acme/files/reports/.well-known/cram";|; s|type = "dockerfile";|&postgres.enable = true;|' \
+  "$FIXTURES/vm-cram.nix" >"$work/cram-pile.nix"
+bash "$ROOT/ci/vm-files.sh" "$work/cram-pile.nix" "$work/cram-pile" >/dev/null
+dpkg-deb --raw-extract "$work/cram-pile"/apt/*.deb "$work/cram-pile/package"
+install="$work/cram-pile/package/usr/sbin/slopkit-install"
+assert_contains "cram app released from Pile" "$install" "https://pile.example.com/pkg/acme/files/reports/.well-known/cram/channels/stable"
+assert_contains "cram app reaches the database on loopback" "$install" '@127.0.0.1:5432/reports?sslmode=disable'
+assert_contains "database port for cram apps" "$work/cram-pile/package/usr/share/containers/systemd/slopkit-postgres.container" "PublishPort=127.0.0.1:5432:5432"
 
 assert_contains "package dependencies" "$work/cram/package/DEBIAN/control" "unattended-upgrades, fonts-dejavu-core"
 assert_contains "repository" "$work/cram/install.sh" "signed-by=/usr/share/keyrings/slopkit.gpg] https://reports.example.com/vm/apt ./"
@@ -134,7 +160,11 @@ expect_refusal() {
   grep -Fq -- "$want" <<<"$output" || fail "$label: missing '$want' in: $output"
   echo "ok: refuses $label"
 }
-expect_refusal "postgres" '{ postgres.enable = true; }' "app.postgres is not supported on a VM"
+expect_refusal "another Postgres instance" '{ postgres = { enable = true; instance = "other"; }; }' "app.postgres.instance is not supported on a VM"
+expect_refusal "a component called like the database" '{ postgres.enable = true; components.postgres.image = "i"; }' "the database has that name"
+expect_refusal "a cram port Postgres needs" '{ postgres.enable = true; components.a = { cram.domain = "x"; port = 5432; }; }' "cannot use port 5432"
+expect_refusal "a cram app without an address" '{ components.a = { cram = { }; port = 7000; }; }' "needs either domain or url"
+expect_refusal "a cram app with two addresses" '{ components.a = { cram = { domain = "x"; url = "https://x/y"; }; port = 7000; }; }' "needs either domain or url"
 expect_refusal "object storage" '{ objectStorage.enable = true; }' "app.objectStorage is not supported on a VM"
 expect_refusal "sso" '{ sso.enable = true; }' "app.sso is not supported on a VM"
 expect_refusal "static apps" '{ type = "static"; }' 'app.type must be "dockerfile"'

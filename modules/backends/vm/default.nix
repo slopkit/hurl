@@ -41,9 +41,27 @@ let
 
   placeholders = import ./placeholders.nix { inherit lib; };
 
+  # What the db-operator gives apps on the cluster. Containers reach the
+  # database by its name on their network, Cram services on loopback.
+  postgresUser = lib.replaceStrings [ "-" ] [ "_" ] app.name;
+  postgresEnv =
+    c:
+    let
+      password = placeholders.mark placeholders.postgresPassword;
+      host = if c.cram == null then "postgres" else "127.0.0.1";
+    in
+    lib.optionalAttrs app.postgres.enable {
+      DATABASE_URL = "postgres://${postgresUser}:${password}@${host}:5432/${postgresUser}?sslmode=disable";
+      POSTGRES_DB = postgresUser;
+      POSTGRES_USER = postgresUser;
+      POSTGRES_PASSWORD = password;
+    };
+
   allEnv = lib.concatMap (c: lib.attrValues (app.env // c.env)) (lib.attrValues components);
   usedSecrets = lib.unique (
-    lib.filter (n: n != placeholders.hostVariable) (lib.concatMap placeholders.names allEnv)
+    lib.filter (
+      n: n != placeholders.hostVariable && !(app.postgres.enable && n == placeholders.postgresPassword)
+    ) (lib.concatMap placeholders.names allEnv)
   );
 
   prefixes = lib.concatMap (c: c.prefix) (lib.attrValues components);
@@ -62,7 +80,16 @@ let
     ) "app.domain and app.extraDomains are not used on a VM: whoever deploys it picks the address"
     ++ refuse app.sso.enable (noVm "app.sso")
     ++ refuse app.cors.enable (noVm "app.cors")
-    ++ refuse app.postgres.enable (noVm "app.postgres")
+    ++ refuse (
+      app.postgres.instance != "postgres-main"
+    ) "app.postgres.instance is not supported on a VM: the database runs on it"
+    ++ lib.optionals app.postgres.enable (
+      refuse (components ? postgres) "app.components.postgres: the database has that name"
+      ++ refuse (lib.elem 5432 cramPorts) "a cram component cannot use port 5432: Postgres listens there"
+      ++ refuse (
+        app.vm.secrets ? ${placeholders.postgresPassword}
+      ) "app.vm.secrets.${placeholders.postgresPassword}: the database's password is made on the VM"
+    )
     ++ refuse app.objectStorage.enable (noVm "app.objectStorage")
     ++ refuse (
       app.pullSecret != null
@@ -85,6 +112,14 @@ let
           c.cram == null && c.image == ""
         ) "${at} needs an image or a cram release: a VM does not build Dockerfiles"
         ++ refuse (c.cram != null && c.image != "") "${at} sets both image and cram"
+        ++ refuse (
+          c.cram != null && (c.cram.domain == null) == (c.cram.url == null)
+        ) "${at}.cram needs either domain or url"
+        ++ refuse (
+          c.cram != null
+          && c.cram.url != null
+          && builtins.match "https://[^ \"'`$\\\\]+[^/ \"'`$\\\\]" c.cram.url == null
+        ) "${at}.cram.url must be an https URL without a trailing slash"
         ++ refuse (c.cram != null && c.privileged) "${at}.privileged only applies to containers"
         ++ refuse (c.domain != null || c.extraDomains != [ ]) (noVm "${at}.domain")
         ++ refuse c.localOnly (noVm "${at}.localOnly")
@@ -145,7 +180,15 @@ let
       setup
       nextSteps
       ;
-    components = lib.mapAttrs (_: c: c // { env = app.env // c.env; }) components;
+    postgres =
+      if app.postgres.enable then
+        {
+          inherit (app.vm) postgresVersion;
+          user = postgresUser;
+        }
+      else
+        null;
+    components = lib.mapAttrs (_: c: c // { env = postgresEnv c // app.env // c.env; }) components;
   };
 
   install = import ./install.nix { inherit lib placeholders spec; };

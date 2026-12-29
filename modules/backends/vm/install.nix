@@ -23,6 +23,12 @@ let
 
   unit = name: "slopkit-${name}";
 
+  hasPostgres = spec.postgres != null;
+  postgresImage = "docker.io/library/postgres:${toString spec.postgres.postgresVersion}";
+  postgresUnitFile = "/usr/share/containers/systemd/${unit "postgres"}.container";
+  # Containers that talk to each other need a network with names.
+  sharedNetwork = lib.length containers > 1 || (hasPostgres && containers != [ ]);
+
   # Loopback port Caddy forwards to. A container's own port is free to clash
   # with another one's, so each gets a host port of its own.
   hostPort =
@@ -67,6 +73,51 @@ let
       } | private "$etc/env/${name}.env"
     '';
 
+  # The app starts once Postgres answers, and keeps running when it restarts.
+  after = "network-online.target${optionalString hasPostgres " ${unit "postgres"}.service"}";
+
+  postgresUnit = ''
+    [Unit]
+    Description=${spec.title}: database
+    Wants=network-online.target
+    After=network-online.target
+
+    [Container]
+    ContainerName=${unit "postgres"}
+    Image=${postgresImage}
+    Network=${if sharedNetwork then "slopkit.network" else "podman"}
+    ${
+      optionalString (crams != [ ]) "PublishPort=127.0.0.1:5432:5432\n"
+    }EnvironmentFile=/etc/slopkit/env/postgres.env
+    Volume=${unit "postgres"}:/var/lib/postgresql
+    PodmanArgs=--stop-timeout=60 --shm-size=256m${optionalString sharedNetwork " --network-alias=postgres"}
+
+    [Service]
+    # Over TCP: while a new database is made, Postgres answers on its socket only.
+    ExecStartPost=/bin/sh -c 'until podman exec ${unit "postgres"} pg_isready -q -h 127.0.0.1; do sleep 1; done'
+    Restart=always
+    RestartSec=5
+    TimeoutStartSec=900
+    TimeoutStopSec=75
+
+    [Install]
+    WantedBy=multi-user.target
+  '';
+
+  # The database is the one thing here that a new version cannot just replace.
+  setupPostgres = ''
+    data=$(podman volume inspect -f '{{.Mountpoint}}' ${unit "postgres"} 2>/dev/null || :)
+    if [ -n "$data" ] && [ -n "$(ls "$data")" ] && [ ! -d "$data/${toString spec.postgres.postgresVersion}" ]; then
+      die "the database here is Postgres $(ls "$data" | tr '\n' ' ')and this setup wants ${toString spec.postgres.postgresVersion}: move its data first"
+    fi
+    generate ${placeholders.postgresPassword}
+    {
+      env_raw POSTGRES_USER ${spec.postgres.user}
+      env_raw POSTGRES_DB ${spec.postgres.user}
+      env_raw POSTGRES_PASSWORD "$secret_${placeholders.postgresPassword}"
+    } | private "$etc/env/postgres.env"
+  '';
+
   containerUnit =
     name:
     let
@@ -78,18 +129,18 @@ let
         "--stop-timeout=${toString grace}"
       ]
       ++ lib.optional c.privileged "--privileged"
-      ++ lib.optional (lib.length containers > 1) "--network-alias=${name}";
+      ++ lib.optional sharedNetwork "--network-alias=${name}";
     in
     ''
       [Unit]
       Description=${spec.title}: ${name}
-      Wants=network-online.target
-      After=network-online.target
+      Wants=${after}
+      After=${after}
 
       [Container]
       ContainerName=${unit name}
       Image=${c.image}
-      Network=${if lib.length containers > 1 then "slopkit.network" else "podman"}
+      Network=${if sharedNetwork then "slopkit.network" else "podman"}
       PublishPort=127.0.0.1:${toString (hostPort name)}:${toString c.port}
       EnvironmentFile=/etc/slopkit/env/${name}.env
       ${optionalString c.storage.enable "Volume=${unit name}:${c.storage.path}\n"}PodmanArgs=${lib.concatStringsSep " " args}
@@ -116,8 +167,8 @@ let
     ''
       [Unit]
       Description=${spec.title}: ${name}
-      Wants=network-online.target
-      After=network-online.target
+      Wants=${after}
+      After=${after}
 
       [Service]
       ExecStart=/usr/local/bin/${name} ${lib.concatMapStringsSep " " quote c.cram.args}
@@ -149,18 +200,20 @@ let
   updateScript = import ./update.nix {
     inherit lib unit healthUrl;
     inherit (spec) components;
+    postgresImage = if hasPostgres then postgresImage else null;
   };
 
   installCram =
     name:
     let
       c = spec.components.${name};
+      from = if c.cram.url != null then c.cram.url else "https://${c.cram.domain}/.well-known/cram";
     in
     ''
       if [ ! -x /usr/local/bin/${name} ]; then
         say "downloading ${name}"
-        url=$(curl -fsSL --retry 5 ${escapeShellArg "https://${c.cram.domain}/.well-known/cram/channels/${c.cram.channel}"} | head -n 1 | tr -d '\r')
-        case $url in https://*) ;; *) die "no ${name} release on ${c.cram.domain}" ;; esac
+        url=$(curl -fsSL --retry 5 ${escapeShellArg "${from}/channels/${c.cram.channel}"} | head -n 1 | tr -d '\r')
+        case $url in https://*) ;; *) die "no ${name} release at ${from}" ;; esac
         curl -fsSL --retry 5 -o /usr/local/bin/${name}.new "$url"
         chmod 0755 /usr/local/bin/${name}.new
         mv /usr/local/bin/${name}.new /usr/local/bin/${name}
@@ -229,7 +282,9 @@ let
     SLOPKIT_EOF
     echo "deb [arch=amd64 signed-by=/usr/share/keyrings/slopkit.gpg] ${spec.baseUrl}/apt ./" >/etc/apt/sources.list.d/slopkit.list'';
 
-  services = map (n: "${unit n}.service") names ++ [ "slopkit-caddy.service" ];
+  services = map (n: "${unit n}.service") (names ++ lib.optional hasPostgres "postgres") ++ [
+    "slopkit-caddy.service"
+  ];
 
   setup = ''
     #!/bin/sh
@@ -314,7 +369,7 @@ let
     printf '%s' "$tls" >"$etc/tls"
 
     ${concatMapStrings secretLine (lib.attrNames spec.secrets)}
-    ${concatMapStrings envFile names}
+    ${optionalString hasPostgres setupPostgres}${concatMapStrings envFile names}
     # Let's Encrypt gives a bare IPv4 only certificates of its short-lived
     # profile, and clients that connect to an IP send no server name.
     {
@@ -349,7 +404,9 @@ let
       die "cannot pull $1"
     }
     pull docker.io/library/caddy:2
-    ${concatMapStrings (n: "pull ${escapeShellArg spec.components.${n}.image}\n") containers}
+    ${optionalString hasPostgres "pull ${postgresImage}\n"}${
+      concatMapStrings (n: "pull ${escapeShellArg spec.components.${n}.image}\n") containers
+    }
     ${concatMapStrings installCram crams}
     ${optionalString (spec.setup != "") ''
       say "preparing the host"
@@ -374,7 +431,7 @@ let
       fi
     }
     install -d "$etc/applied"
-    ${
+    ${optionalString hasPostgres "start ${unit "postgres"}.service ${postgresUnitFile} \"$etc/env/postgres.env\"\n"}${
       concatMapStrings (n: "start ${unit n}.service ${unitFile n} \"$etc/env/${n}.env\"\n") names
     }start slopkit-caddy.service /usr/share/containers/systemd/slopkit-caddy.container "$etc/Caddyfile"
 
@@ -486,7 +543,8 @@ let
 
     "usr/share/containers/systemd/slopkit-caddy.container" = caddyUnit;
   }
-  // lib.optionalAttrs (lib.length containers > 1) {
+  // lib.optionalAttrs hasPostgres { ${lib.removePrefix "/" postgresUnitFile} = postgresUnit; }
+  // lib.optionalAttrs sharedNetwork {
     "usr/share/containers/systemd/slopkit.network" = ''
       [Network]
       NetworkName=slopkit

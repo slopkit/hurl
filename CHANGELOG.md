@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Deploys from Pile: the shared Checks `deploy` and `preview` (`.pile/shared/`) and `ci/run-pile.sh` run the GitLab jobs' scripts, with a preview for every Thread that goes when the Thread settles. `ci/lib/ci-env.sh` is now the only place where the deploy reads `CI_*` or `PILE_*`. Nothing changes for projects on GitLab.
+- `app.postgres.enable` for one-VM deploys: a Postgres next to the app, with the variables apps get on the cluster. `app.vm.postgresVersion` picks the major version.
+- `cram.url` for one-VM deploys: the update address of a Cram app without a domain, such as one released from Pile.
 - One-VM deploys: `ci/vm-files.sh <vm.nix> <directory>` (also `nix run <push>#vm-files`) turns an app description into a Debian package in a signed apt repository, an install script, a cloud-init file, and templates for AWS, Azure, Google Cloud and Linode. The VM runs public images as Podman units or Cram binaries as systemd services, behind Caddy with a Let's Encrypt certificate for its domain or its bare IP, and updates daily: `unattended-upgrades` installs new versions of the package, and `slopkit-update` new images and Cram releases. It goes back to the previous release when the new one crashes, hangs or fails its health check, and reports problems and waiting reboots at SSH login. `CRAM_RELEASE_KEY` is the gpg key that signs the repository. `app.vm` says how the VM fills each secret, which Debian packages the app needs and what to show after the install; options the VM backend does not support are refused.
 - `app.sso.publicPaths` for dockerfile apps: path prefixes that bypass SSO, served through a second Ingress without the SSO middleware that shares the main one's certificate.
 - `static` apps are served compressed (gzip, Brotli or Zstandard) by a Traefik `compress` Middleware. The bucket sent files as they are, so only a CDN in front compressed them.
@@ -27,6 +30,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Static sites upload within seconds from a runner that does not reach the cluster's inner network: through a port-forward of the cluster's API. The upload used to try for minutes before a pod in the cluster took over, and removing a preview could not empty its bucket at all.
 - Deploy jobs no longer write `~/.config/nix/nix.conf` on the runner. The file was shared by every job on the host and named `https://cache.nixos.org` as the only cache, so later jobs of any project compiled what `cache.slopkit.dev` already had. The settings and the job token now live in a file of the job (`NIX_USER_CONF_FILES`), the caches are the host's unless `NIX_CI_SUBSTITUTERS` is set, and a file left by an earlier Push job is deleted.
 - A pipeline that outlives its merge request no longer deploys a preview when the source branch was kept: `deploy_review` skips and `wait_review` removes the preview once the target branch contains the commit. Before, only a deleted source branch counted.
 - `stop_review` retries a failed script, up to twice. A GitLab 503 during its `git fetch` failed the job for good and left the preview running.

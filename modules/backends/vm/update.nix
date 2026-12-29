@@ -6,6 +6,7 @@
   unit,
   components,
   healthUrl,
+  postgresImage,
 }:
 
 let
@@ -109,6 +110,10 @@ in
     ) containers
   }${
     lib.concatMapStrings (n: "update_cram ${unit n} ${n} ${lib.escapeShellArg (healthUrl n)}\n") crams
+  }${
+    lib.optionalString (
+      postgresImage != null
+    ) "update_container ${unit "postgres"} ${postgresImage} ''\n"
   }update_container slopkit-caddy docker.io/library/caddy:2 '''
   podman image prune -f >/dev/null
 

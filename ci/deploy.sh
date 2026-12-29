@@ -6,15 +6,15 @@ set -euo pipefail
 #   <deploy-nix-path>  Path to the deploy.nix file for the app
 #   [vm-host]          SSH target for the k3s VM (user@host)
 #
-# Non-preview deploys require CI_COMMIT_BRANCH to equal CI_DEFAULT_BRANCH. For a
-# local run outside a default-branch pipeline, set
+# Non-preview deploys run on the default branch only (lib/ci-env.sh knows it from
+# GitLab or Pile). For a local run outside a default-branch pipeline, set
 # PUSH_ALLOW_NON_DEFAULT_BRANCH=1.
 #
 # Environment:
 #   PUSH_ALLOW_NON_DEFAULT_BRANCH=1
 #                      Allow a non-preview deploy from a non-default branch (local runs)
 #   PUSH_PREVIEW=1     Run as a preview even off the default branch
-#   DOCKER_REGISTRY    Container registry (default: $CI_REGISTRY_IMAGE, else ghcr.io/push)
+#   DOCKER_REGISTRY    Container registry (default: the server's own, else ghcr.io/push)
 #   GIT_COMMIT         Image tag (default: git HEAD or "latest")
 #   SSH_KEY            Path to SSH private key (default: test/state/ssh/id_ed25519 when present)
 #   DEPLOY_SSH_PORT    SSH port (default: 2222 for 127.0.0.1)
@@ -48,12 +48,17 @@ require_default_branch() {
     return 0
   fi
 
-  local branch="${CI_COMMIT_BRANCH:-}"
-  local default_branch="${CI_DEFAULT_BRANCH:-}"
+  local branch default_branch
+  branch="$(ci_branch)"
+  default_branch="$(ci_default_branch)"
   if [ -n "$branch" ] && [ "$branch" = "$default_branch" ]; then
     return 0
   fi
 
+  if ci_is_pile; then
+    echo "ERROR: refusing to deploy: ${PILE_BRANCH:-<unset>} is not the default branch ${default_branch:-<unset>} of ${PILE_REPO:-<unset>}. A preview needs an environment named review/{branch}." >&2
+    exit 1
+  fi
   {
     echo "ERROR: refusing to deploy: branch ${branch:-<unset>} (CI_COMMIT_BRANCH) is not the default branch ${default_branch:-<unset>} (CI_DEFAULT_BRANCH)."
     if [ -z "$branch" ]; then
@@ -190,9 +195,9 @@ maybe_login_container_registry() {
     # shellcheck source=registry-login.sh
     . "$login_script"
     login_container_registry
-  elif [ -n "${CI_REGISTRY:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ]; then
-    echo "$CI_REGISTRY_PASSWORD" | "$CONTAINER_RUNTIME" login \
-      -u "${CI_REGISTRY_USER:-gitlab-ci-token}" --password-stdin "$CI_REGISTRY"
+  elif [ -n "$(ci_registry)" ] && [ -n "$(ci_registry_password)" ]; then
+    ci_registry_password | "$CONTAINER_RUNTIME" login \
+      -u "$(ci_registry_user)" --password-stdin "$(ci_registry)"
   fi
 }
 
@@ -206,7 +211,7 @@ if push_is_preview; then
   if [ "$APP_TYPE" = "static" ]; then
     preview_limit="$(push_preview_name_limit "$DEPLOY_ROOT_DOMAIN")"
   fi
-  APP_NAME="$(push_preview_app_name "$APP_NAME" "${CI_COMMIT_REF_SLUG:-${CI_ENVIRONMENT_SLUG:-preview}}" "$preview_limit")"
+  APP_NAME="$(push_preview_app_name "$APP_NAME" "$(ci_preview_slug)" "$preview_limit")"
   echo "  preview app: $APP_NAME"
   echo "  preview url: $(push_preview_environment_url "$APP_NAME" "$DEPLOY_ROOT_DOMAIN")"
   export APP_NAME
@@ -214,7 +219,8 @@ fi
 echo "=== Deploying $APP_NAME ($APP_TYPE) ==="
 maybe_login_container_registry
 
-CONTENT_REVISION="${CI_COMMIT_SHORT_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}"
+CONTENT_REVISION="$(ci_commit_short)"
+CONTENT_REVISION="${CONTENT_REVISION:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}"
 export CONTENT_REVISION
 
 # Where the Postgres instance Push provisions actually lives, so a deploy.nix
@@ -231,8 +237,10 @@ if push_is_preview; then
   PREVIEW_NIX="preview = true; previewName = \"${APP_NAME}\";"
 fi
 if [ "$APP_TYPE" = "dockerfile" ]; then
-  REGISTRY="${DOCKER_REGISTRY:-${CI_REGISTRY_IMAGE:-ghcr.io/push}}"
-  COMMIT="${GIT_COMMIT:-${CI_COMMIT_SHA:-$(git rev-parse HEAD 2>/dev/null || echo latest)}}"
+  REGISTRY="${DOCKER_REGISTRY:-$(ci_registry_image)}"
+  REGISTRY="${REGISTRY:-ghcr.io/push}"
+  COMMIT="${GIT_COMMIT:-$(ci_commit)}"
+  COMMIT="${COMMIT:-$(git rev-parse HEAD 2>/dev/null || echo latest)}"
 
   if [ "$(jq 'length' <<<"$COMPONENTS_JSON")" -gt 0 ]; then
     while read -r name; do
@@ -296,7 +304,7 @@ finish_static_deploy() {
 
 if [ -n "$IMAGE" ] || [ -n "$IMAGES_NIX" ]; then
   PULL_SECRET_NIX=""
-  if [ -n "${CI_REGISTRY:-}" ] || { [ -n "${REGISTRY_PULL_USER:-}" ] && [ -n "${REGISTRY_PULL_PASSWORD:-}" ]; }; then
+  if [ -n "$(ci_registry)" ] || { [ -n "${REGISTRY_PULL_USER:-}" ] && [ -n "${REGISTRY_PULL_PASSWORD:-}" ]; }; then
     PULL_SECRET_NIX="imagePullSecret = \"gitlab-registry\";"
   fi
   nix build --impure --expr "

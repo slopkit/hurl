@@ -24,6 +24,9 @@ fi
 vm_nix="$(realpath "$1")"
 out="$(realpath -m "$2")"
 flake="${PUSH_FLAKE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+# Not from next to this file: `nix run <push>#vm-files` has it alone in the store.
+# shellcheck source=lib/ci-env.sh
+. "$flake/ci/lib/ci-env.sh"
 version="${SLOPKIT_VM_VERSION:-$(date -u +%Y%m%d.%H%M%S)}"
 work="$(mktemp -d)"
 # Not the caller's keyring. In /tmp, because gpg-agent needs a short path.
@@ -52,7 +55,7 @@ PUSH_VM_NIX="$vm_nix" nix --extra-experimental-features 'nix-command flakes' \
 if [ -n "${CRAM_RELEASE_KEY:-}" ]; then
   gpg --batch --quiet --import "$CRAM_RELEASE_KEY"
   keyring="$(dirname "$vm_nix")/vm-keyring.gpg"
-elif [ -n "${CI_DEFAULT_BRANCH:-}" ] && [ "${CI_COMMIT_BRANCH:-}" = "$CI_DEFAULT_BRANCH" ]; then
+elif default_branch="$(ci_default_branch)" && [ -n "$default_branch" ] && [ "$(ci_branch)" = "$default_branch" ]; then
   echo "ERROR: CRAM_RELEASE_KEY is not set: VMs refuse a package signed with another key" >&2
   exit 1
 else

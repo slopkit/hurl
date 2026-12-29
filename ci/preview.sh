@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# GitLab preview / review-app helpers. Sourced by deploy.sh and stop-preview.sh.
+# Preview (review app) helpers. Sourced by deploy.sh, wait-rollout.sh and stop-preview.sh.
+# shellcheck source=lib/ci-env.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/ci-env.sh"
 
 push_is_preview() {
   [ "${PUSH_PREVIEW:-}" = "1" ] || [ "${PUSH_PREVIEW:-}" = "true" ] ||
-    [[ "${CI_ENVIRONMENT_NAME:-}" == review/* ]]
+    [[ "$(ci_environment)" == review/* ]]
 }
 
 push_preview_dns_label() {
@@ -50,11 +52,14 @@ push_preview_environment_url() {
 
 write_preview_dotenv() {
   push_is_preview || return 0
-  local dest="${1:-${CI_PROJECT_DIR:-.}/push-environment.env}"
+  local dest url
+  dest="${1:-$(ci_project_dir)/push-environment.env}"
+  url="$(push_preview_environment_url "$APP_NAME" "$DEPLOY_ROOT_DOMAIN")"
   cat >"$dest" <<EOF
 PUSH_PREVIEW=1
 PUSH_APP_NAME=${APP_NAME}
 PUSH_APP_TYPE=${APP_TYPE}
-PUSH_ENVIRONMENT_URL=$(push_preview_environment_url "$APP_NAME" "$DEPLOY_ROOT_DOMAIN")
+PUSH_ENVIRONMENT_URL=${url}
 EOF
+  ci_report_url "$url"
 }

@@ -5,6 +5,8 @@ set -euo pipefail
 _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/push-clone.sh
 . "$_SCRIPT_DIR/lib/push-clone.sh"
+# shellcheck source=lib/ci-env.sh
+. "$_SCRIPT_DIR/lib/ci-env.sh"
 
 resolve_deploy_script() {
   if [ -n "${PUSH_SCRIPT:-}" ] && [ -x "$PUSH_SCRIPT" ]; then
@@ -149,4 +151,4 @@ fi
 export DEPLOY_NIX="${DEPLOY_NIX:-deploy.nix}"
 export CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-podman}"
 export CONTAINER_PLATFORM="${CONTAINER_PLATFORM:-linux/amd64}"
-export GIT_COMMIT="${GIT_COMMIT:-${CI_COMMIT_SHA:-}}"
+export GIT_COMMIT="${GIT_COMMIT:-$(ci_commit)}"

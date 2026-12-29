@@ -56,6 +56,12 @@ args=" \$* "
 if [[ "\$args" == *" wait "* ]]; then
   exit 0
 fi
+if [[ "\$args" == *" port-forward "* ]]; then
+  [ "\${NO_FORWARD:-}" != 1 ] || { echo "error: no pod" >&2; exit 1; }
+  echo "Forwarding from 127.0.0.1:45678 -> 3900"
+  echo \$\$ >"$WORKDIR/forward.pid"
+  exec sleep 60
+fi
 if [[ "\$args" == *" get secret "* ]]; then
   # data values are base64("gk"), base64("sk"), base64(endpoint), base64("garage"), base64("bucket")
   cat <<'JSON'
@@ -101,7 +107,9 @@ if [ "\${RCLONE_FAIL:-}" = 1 ]; then
 fi
 exit 0
 EOF
-chmod +x "$WORKDIR/bin/nix" "$WORKDIR/bin/kubectl" "$WORKDIR/bin/rclone"
+# The probe of the cluster's inside: reached, unless a test says otherwise.
+printf '#!/usr/bin/env bash\n[ "${UNREACHED:-}" != 1 ]\n' >"$WORKDIR/bin/curl"
+chmod +x "$WORKDIR/bin/nix" "$WORKDIR/bin/kubectl" "$WORKDIR/bin/rclone" "$WORKDIR/bin/curl"
 
 export PATH="$WORKDIR/bin:$PATH"
 export PUSH_S3_ENDPOINT=""
@@ -132,6 +140,27 @@ if [ ! -f "$WORKDIR/logs/kubectl-run" ]; then
   fail "failed direct upload should fall back to kubectl run (in-cluster rclone)"
 fi
 echo "ok: rclone failure falls back to in-cluster pod"
+
+# Away from the node (a Check in Pile): through the cluster's API.
+rm -f "$WORKDIR/logs/kubectl-run"
+: >"$WORKDIR/logs/rclone"
+UNREACHED=1 populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$PATHS_JSON" || fail "upload through the API"
+grep -q 'copy .*127.0.0.1:45678' "$WORKDIR/logs/rclone" || fail "the upload did not use the forwarded port"
+grep -q 'port-forward -n garage svc/garage :3900' "$WORKDIR/logs/kubectl" || fail "forwarded something else"
+[ ! -f "$WORKDIR/logs/kubectl-run" ] || fail "a loader pod started although the API is a way"
+if kill -0 "$(cat "$WORKDIR/forward.pid")" 2>/dev/null; then fail "the port-forward still runs"; fi
+rm "$WORKDIR/forward.pid"
+UNREACHED=1 static_s3_purge_bucket example-static example-static-s3 >/dev/null || fail "purge through the API"
+grep -q 'delete dst:bucket .*127.0.0.1:45678' "$WORKDIR/logs/rclone" || fail "the purge did not use the forwarded port"
+if kill -0 "$(cat "$WORKDIR/forward.pid")" 2>/dev/null; then fail "the port-forward of the purge still runs"; fi
+if UNREACHED=1 RCLONE_FAIL=1 static_s3_purge_bucket example-static example-static-s3 >/dev/null 2>&1; then
+  fail "a purge that failed looks fine"
+fi
+echo "ok: an unreachable ClusterIP is reached through the cluster's API"
+UNREACHED=1 NO_FORWARD=1 RCLONE_FAIL=1 populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$PATHS_JSON" 2>/dev/null \
+  || fail "without a port-forward the pod should still upload"
+[ -f "$WORKDIR/logs/kubectl-run" ] || fail "without a port-forward the pod should upload"
+echo "ok: without that way the in-cluster pod uploads"
 
 rm -f "$WORKDIR/logs/kubectl-run"
 : >"$WORKDIR/logs/rclone"

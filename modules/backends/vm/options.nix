@@ -7,9 +7,17 @@ let
   cramType = types.submodule {
     options = {
       domain = mkOption {
-        type = types.str;
+        type = types.nullOr types.str;
+        default = null;
         example = "hunt.slopkit.dev";
         description = "Host that serves the app's `.well-known/cram/` update pointers";
+      };
+
+      url = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "https://pile.example.com/pkg/acme/files/hunt/.well-known/cram";
+        description = "Instead of `domain`: where the app's update pointers are, its `update_url` in cram.toml";
       };
 
       channel = mkOption {
@@ -113,6 +121,16 @@ in
       type = types.bool;
       default = true;
       description = "Install new images, Cram releases and versions of the VM setup every day";
+    };
+
+    postgresVersion = mkOption {
+      type = types.ints.between 18 99;
+      default = 18;
+      description = ''
+        Major version of the database with `app.postgres.enable`. A newer one
+        cannot read the data of an older one, so a VM that has a database
+        refuses a setup with another number and keeps running as it is
+      '';
     };
 
     secrets = mkOption {

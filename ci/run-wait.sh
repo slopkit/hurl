@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GitLab CI entrypoint: resolve SlopKit Push ci scripts, configure target, wait for rollout.
+# CI entrypoint: resolve SlopKit Push ci scripts, configure target, wait for rollout.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
