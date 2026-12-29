@@ -3,6 +3,12 @@
 # (ci/lib/ci-env.sh), and ci/run-pile.sh prepares what a shell runner has.
 set -euo pipefail
 
+# Only what a test names counts, also when these tests run in CI themselves: a
+# runner sets a registry, a container runtime and more.
+if [ -z "${CI_ENV_TEST_ALONE:-}" ]; then
+  exec env -i CI_ENV_TEST_ALONE=1 PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" bash "${BASH_SOURCE[0]}"
+fi
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 fail() {
@@ -17,11 +23,6 @@ assert_eq() {
 
 WORKDIR="$(mktemp -d)"
 trap 'rm -rf "$WORKDIR"' EXIT
-
-# Only what a test names counts, also when these tests run in CI themselves.
-while IFS= read -r name; do
-  case "$name" in CI_* | PILE | PILE_* | PUSH_* | REGISTRY_* | DOCKER_* | DEPLOY_*) unset "$name" ;; esac
-done < <(compgen -e)
 
 # A stand-in for Pile's git: file://<work>/pile/acme/tools/Shop.git
 git_() { git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c tag.gpgsign=false "$@"; }
