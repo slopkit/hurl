@@ -22,6 +22,7 @@ set -euo pipefail
 #   CONTAINER_RUNTIME  Container CLI (default: podman)
 #   CONTAINER_PLATFORM OCI platform for builds/pulls (default: linux/amd64)
 #   PUSH_ROOT_DOMAIN  Ingress root domain (default: 127.0.0.1.nip.io for deploy@127.0.0.1)
+#   PUSH_PRUNE         off: do not delete what left deploy.nix; dry-run: only say what would go
 #
 # Example (monorepo):
 #   PUSH_ALLOW_NON_DEFAULT_BRANCH=1 ./ci/deploy.sh ./apps/my-app/deploy.nix deploy@127.0.0.1

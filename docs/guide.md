@@ -75,8 +75,57 @@ or S3Bucket ready for static apps). It needs `deploy` optionally, and treats a
 Deployment that is already `Available` at its current generation as success, so
 a stale "progress deadline exceeded" verdict from an earlier rollout does not
 fail the job. Set `PUSH_ROLLOUT_TIMEOUT` (default `180s`) to change the timeout.
+The `deploy` job waits for the same rollout before it
+[removes what left `deploy.nix`](#removing-what-left-deploynix), and stays green
+when that rollout is not ready: `wait` is the job that fails.
 
 Production deploys run on the default branch. Merge requests get a preview at `<app>-rev-<slug>.<rootDomain>`. Stopping the GitLab environment empties preview S3 buckets (static sites and `objectStorage`), then deletes the preview resources, which drops a preview's database. The s3-operator then deletes the empty Garage bucket and its key. Production buckets and databases stay deletion-protected.
+
+### Removing what left deploy.nix
+
+Every object a deploy applies carries the label
+`push.slopkit.dev/app-name: <app name>`, a preview's own name for a preview. Once
+the deploy's rollout is ready, it deletes each object of the app's namespace
+that has the label, is not in the manifest it just applied, and is of one of
+these kinds: Deployment, Service, ConfigMap, Secret, Ingress and Traefik
+Middleware. So a path taken out of `sso.publicPaths` loses its Ingress, a new
+`app.domain` or a dropped `extraDomains` entry loses the old Ingress, a removed
+component loses its Deployment and Service, and an `env` that is no longer
+declared loses its Secret. The log says `pruned <Kind>/<name>` for every
+object.
+
+Safety rules, each with a test in `test/prune-manifests.sh`:
+
+- Nothing is deleted before the rollout is ready, or when the manifest is
+  empty, is not JSON, or has an object without the label, in another namespace
+  or of another app. A rollout that is not ready leaves the log line
+  `NOT PRUNING`, and the `wait` job fails as before.
+- A PersistentVolumeClaim, S3Bucket, Database, ServiceAccount or Namespace is
+  never deleted: they hold data or access, and the manifest cannot make them
+  again. Delete a volume, bucket or database that left `deploy.nix` by hand.
+- Only an object that `kubectl apply` made (it has the last-applied
+  annotation) and that nothing owns (no `ownerReferences`) is deleted. The
+  registry pull secret and the credential's token Secret carry no label, a
+  Secret that cert-manager or an operator writes has no such annotation or
+  has an owner, and a Secret made by hand has no label: none of them is touched.
+- A prune that fails does not fail the deploy, whose rollout is good. The log
+  has `PRUNE FAILED` and the errors; the next deploy tries again.
+- The CI/CD variable `PUSH_PRUNE` switches it: `off` removes nothing (a project
+  or a group can set it), `dry-run` makes the log say `would prune <Kind>/<name>`
+  and delete nothing.
+
+Objects applied before the label existed have none and stay. After the prune the
+log lists them under `Leftovers`, with the kind and name of each that a Push
+deploy made and `deploy.nix` no longer names. A deploy never deletes them: check
+each and delete it by hand, for example
+`kubectl delete ingress <name> -n <app>` with the app's credential.
+
+Two things the label cannot tell apart, so keep them apart: one `app.name` in
+one `deploy.nix` (two files that name the same app share a namespace, and each
+deploy deletes what the other declared), and one deploy of an app at a time (a
+deploy that finishes its rollout after a newer deploy has added an object
+deletes it; the newer deploy's next run puts it back). Give such deploy jobs a
+`resource_group`.
 
 ### Built static sites
 
@@ -135,7 +184,9 @@ Both options are for `type = "static"` only.
 path prefixes that stay open, such as a public JSON endpoint on a panel. Push
 gives them a second Ingress without the SSO middleware, routed to the
 component whose prefix covers each path longest on the same host. It shares
-the main Ingress's certificate. dockerfile apps only.
+the main Ingress's certificate. dockerfile apps only. A path removed from
+`publicPaths` loses its Ingress at the next deploy
+([Removing what left deploy.nix](#removing-what-left-deploynix)).
 
 ```nix
 {
