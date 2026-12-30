@@ -122,6 +122,14 @@ ensure_static_nginx_image() {
       '{app: $app, image: $image, platform: $platform}')" >/dev/null
 }
 
+# Delete what left deploy.nix, once this deploy's rollout is ready (the wait job
+# checks it again later). apply-manifests.sh says what may go and why.
+prune_removed() {
+  # shellcheck source=wait-rollout.sh
+  . "$_DEPLOY_SCRIPT_DIR/wait-rollout.sh"
+  prune_after_rollout "$(resolve_manifests 2>/dev/null || true)" "$APP_NAME"
+}
+
 refresh_vm_welcome() {
   [ -n "$VM_HOST" ] || return 0
   local app issue
@@ -349,6 +357,9 @@ apply_manifests
 finish_static_deploy
 write_preview_dotenv
 refresh_vm_welcome
+# The deploy has succeeded by now: a prune that cannot run is reported, and never
+# turns it red.
+prune_removed || echo "=== PRUNE FAILED: the prune step could not run; objects that left deploy.nix may still be in the cluster ===" >&2
 
 echo ""
 echo "=== Deployment complete: $APP_NAME ==="

@@ -213,8 +213,13 @@ assert_not_contains "no public ingress without publicPaths" "$EXAMPLE" '-public'
 
 # Every object carries the label a deploy prunes by, with its namespace as the
 # value, and no pod template or selector gains a label (a rollout would restart
-# and a selector is immutable).
-PUSH_APP_LABEL="push.slopkit.dev/app-name"
+# and a selector is immutable). ci/apply-manifests.sh names the label and the
+# kinds it deletes; a kind the modules emit must be on one list or the other.
+# shellcheck source=ci/apply-manifests.sh
+. "$ROOT/ci/apply-manifests.sh"
+NEVER_PRUNED=" PersistentVolumeClaim S3Bucket Database "
+PRUNED=" $(printf '%s ' "${PUSH_PRUNE_KINDS[@]%%:*}")"
+EMITTED=""
 for deploy_nix in \
   "$ROOT/apps/example/deploy.nix" "$ROOT/apps/example-static/deploy.nix" \
   "$ROOT/apps/example-web/deploy.nix" "$ROOT/apps/example-data/deploy.nix" \
@@ -241,6 +246,15 @@ for deploy_nix in \
   [ -z "$BAD" ] || { echo "FAIL: $name: objects without $PUSH_APP_LABEL=<namespace>: $BAD" >&2; exit 1; }
   BAD="$(jq -c '.[] | select(.kind == "Deployment") | select(.selector != {app: .name} or .templateLabels != {app: .name}) | {name, selector, templateLabels}' <<<"$LABELLED")"
   [ -z "$BAD" ] || { echo "FAIL: $name: the label reached a selector or pod template: $BAD" >&2; exit 1; }
+  EMITTED+=" $(jq -r '[.[].kind] | unique | join(" ")' <<<"$LABELLED")"
   echo "ok: $name: every object carries $PUSH_APP_LABEL, selectors and pod templates are as before"
 done
+for kind in $EMITTED; do
+  case "$PRUNED$NEVER_PRUNED" in
+    *" $kind "*) ;;
+    *) echo "FAIL: the modules emit a $kind: add it to PUSH_PRUNE_KINDS (ci/apply-manifests.sh) if a deploy can make it again, or to NEVER_PRUNED here if it holds data" >&2; exit 1 ;;
+  esac
+done
+echo "ok: every kind the modules emit is either pruned or never pruned"
+
 echo "All manifest eval tests passed."
