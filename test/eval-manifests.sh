@@ -73,10 +73,12 @@ assert_contains "static S3Bucket" "$STATIC" '"kind":"S3Bucket"'
 assert_contains "static bucket uses garage" "$STATIC" '"instance":"garage"'
 assert_contains "static bucket enables website" "$STATIC" '"website":true'
 assert_contains "static production bucket is deletion-protected" "$STATIC" '"deletionProtected":true'
-assert_contains "static ingress lives in garage" "$STATIC" '"namespace":"garage"'
-assert_contains "static ingress uses garage service" "$STATIC" '"name":"garage"'
+assert_contains "static ingress lives in the app namespace" "$STATIC" '"namespace":"example-static"'
+assert_contains "static ingress uses the in-namespace garage service" "$STATIC" '"name":"garage"'
 assert_contains "static ingress" "$STATIC" '"kind":"Ingress"'
-assert_not_contains "static has no ExternalName" "$STATIC" '"type":"ExternalName"'
+assert_contains "static route service is an ExternalName to garage" "$STATIC" '"externalName":"garage.garage.svc.cluster.local"'
+assert_contains "static route service is ExternalName" "$STATIC" '"type":"ExternalName"'
+assert_not_contains "static route writes nothing in garage" "$STATIC" '"namespace":"garage"'
 assert_not_contains "static has no nginx Deployment" "$STATIC" '"kind":"Deployment"'
 assert_not_contains "static has no Namespace" "$STATIC" '"kind":"Namespace"'
 
@@ -154,8 +156,10 @@ eval_preview_objects() {
 }
 
 ALIASES="$(eval_objects "$ROOT/test/fixtures/static-extra-domains.nix")"
-assert_contains "static alias ingress references namespaced middleware" "$ALIASES" '"traefik.ingress.kubernetes.io/router.middlewares":"garage-site-redirect-primary@kubernetescrd"'
+assert_contains "static alias ingress references the app-namespace middleware" "$ALIASES" '"traefik.ingress.kubernetes.io/router.middlewares":"site-redirect-primary@kubernetescrd"'
 assert_contains "static alias redirect targets primary" "$ALIASES" '"replacement":"https://prod.example.com$1"'
+assert_contains "static alias redirect Middleware is in the app namespace" "$ALIASES" '"kind":"Middleware"'
+assert_not_contains "static alias writes nothing in garage" "$ALIASES" '"namespace":"garage"'
 
 PREVIEW="$(eval_preview_objects "$ROOT/test/fixtures/static-extra-domains.nix" "site-rev-feature" "review.example.com")"
 assert_contains "preview bucket is not deletion-protected" "$PREVIEW" '"deletionProtected":false'
@@ -176,21 +180,21 @@ assert_contains "dockerfile production requests a certificate" "$MULTI" '"cert-m
 assert_contains "dockerfile production has a TLS block" "$MULTI" '"tls":[{'
 
 CORS="$(eval_objects "$ROOT/test/fixtures/static-cors.nix")"
-assert_contains "cors middleware lives in garage" "$CORS" '"kind":"Middleware","name":"catalog-cors","namespace":"garage"'
+assert_contains "cors middleware lives in the app namespace" "$CORS" '"kind":"Middleware","name":"cors","namespace":"catalog"'
 assert_contains "cors allows any origin by default" "$CORS" '"accessControlAllowOriginList":["*"]'
 assert_contains "cors default methods" "$CORS" '"accessControlAllowMethods":["GET","HEAD","OPTIONS"]'
 assert_contains "cors default max age" "$CORS" '"accessControlMaxAge":3600'
 assert_contains "cors varies on Origin" "$CORS" '"addVaryHeader":true'
 assert_not_contains "cors default sends no allow-headers" "$CORS" 'accessControlAllowHeaders'
-assert_contains "cors ingress references the middleware" "$CORS" '"traefik.ingress.kubernetes.io/router.middlewares":"garage-catalog-cors@kubernetescrd,garage-catalog-compress@kubernetescrd"'
-assert_contains "static apps are compressed" "$CORS" '"kind":"Middleware","name":"catalog-compress","namespace":"garage"'
+assert_contains "cors ingress references the middleware" "$CORS" '"traefik.ingress.kubernetes.io/router.middlewares":"catalog-cors@kubernetescrd,catalog-compress@kubernetescrd"'
+assert_contains "static apps are compressed" "$CORS" '"kind":"Middleware","name":"compress","namespace":"catalog"'
 assert_contains "staticUpload=false still owns the bucket" "$CORS" '"bucket":"repo.example.com"'
 
 CORS_SSO="$(eval_objects "$ROOT/test/fixtures/static-cors-headers.nix")"
 assert_contains "cors origin list" "$CORS_SSO" '"accessControlAllowOriginList":["https://app.example.com"]'
 assert_contains "cors allow-headers" "$CORS_SSO" '"accessControlAllowHeaders":["Range"]'
 assert_contains "cors max age override" "$CORS_SSO" '"accessControlMaxAge":600'
-assert_contains "cors runs before SSO" "$CORS_SSO" '"garage-assets-cors@kubernetescrd,authelia-authelia@kubernetescrd,garage-assets-compress@kubernetescrd"'
+assert_contains "cors runs before SSO" "$CORS_SSO" '"assets-cors@kubernetescrd,authelia-authelia@kubernetescrd,assets-compress@kubernetescrd"'
 
 NO_CORS="$(eval_objects "$ROOT/apps/example-static/deploy.nix")"
 assert_not_contains "static without cors has no cors middleware" "$NO_CORS" '-cors'

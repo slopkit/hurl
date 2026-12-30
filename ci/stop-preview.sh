@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # Tear down a preview environment. Refuses to run unless this is a preview.
-# For static previews, purge S3 objects before deleting the S3Bucket.
+# For static previews, purge S3 objects before asking the provisioner to remove
+# the preview namespace and its RBAC.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=preview.sh
 . "$SCRIPT_DIR/preview.sh"
+# shellcheck source=lib/provision-client.sh
+. "$SCRIPT_DIR/lib/provision-client.sh"
+# shellcheck source=lib/deploy-credentials.sh
+. "$SCRIPT_DIR/lib/deploy-credentials.sh"
 
 if ! push_is_preview; then
   echo "ERROR: refusing to destroy a non-preview environment (set PUSH_PREVIEW=1)" >&2
@@ -15,11 +20,12 @@ fi
 
 APP_NAME="${PUSH_APP_NAME:-${APP_NAME:-}}"
 APP_TYPE="${PUSH_APP_TYPE:-${APP_TYPE:-}}"
+BASE_APP_NAME="${PUSH_APP_BASE_NAME:-}"
 
 # A stop job does not receive the review job's dotenv, so PUSH_APP_NAME is
 # usually unset there. Derive the preview name from deploy.nix the way
 # deploy.sh does.
-if [ -z "$APP_NAME" ] && [ -n "${DEPLOY_NIX:-}" ]; then
+if [ -n "${DEPLOY_NIX:-}" ] && { [ -z "$APP_NAME" ] || [ -z "$APP_TYPE" ]; }; then
   # shellcheck source=lib/push-clone.sh
   . "$SCRIPT_DIR/lib/push-clone.sh"
   PUSH_FLAKE="$(resolve_push_flake_path "$ROOT")"
@@ -29,13 +35,16 @@ if [ -z "$APP_NAME" ] && [ -n "${DEPLOY_NIX:-}" ]; then
     in deployLib.listDeployApp (/. + \"${deploy_nix_abs#/}\")
   ")"
   base_name="$(jq -r '.name' <<<"$app_json")"
+  BASE_APP_NAME="${BASE_APP_NAME:-$base_name}"
   APP_TYPE="${APP_TYPE:-$(jq -r '.type' <<<"$app_json")}"
-  preview_limit=63
-  if [ "$APP_TYPE" = "static" ]; then
-    preview_limit="$(push_preview_name_limit "${PUSH_PREVIEW_ROOT_DOMAIN:-${PUSH_ROOT_DOMAIN:-}}")"
+  if [ -z "$APP_NAME" ]; then
+    preview_limit=63
+    if [ "$APP_TYPE" = "static" ]; then
+      preview_limit="$(push_preview_name_limit "${PUSH_PREVIEW_ROOT_DOMAIN:-${PUSH_ROOT_DOMAIN:-}}")"
+    fi
+    APP_NAME="$(push_preview_app_name "$base_name" "$(ci_preview_slug)" "$preview_limit")"
+    echo "Preview app (from $DEPLOY_NIX): $APP_NAME"
   fi
-  APP_NAME="$(push_preview_app_name "$base_name" "$(ci_preview_slug)" "$preview_limit")"
-  echo "Preview app (from $DEPLOY_NIX): $APP_NAME"
 fi
 
 if [ -z "$APP_NAME" ]; then
@@ -46,6 +55,29 @@ if [[ "$APP_NAME" != *-rev-* ]]; then
   echo "ERROR: refusing to destroy '$APP_NAME' (not a preview app name)" >&2
   exit 1
 fi
+if [ -z "$BASE_APP_NAME" ]; then
+  BASE_APP_NAME="${APP_NAME%%-rev-*}"
+fi
+
+KUBECONFIG_TMP="$(mktemp "${TMPDIR:-/tmp}/push-kubeconfig.XXXXXX")"
+chmod 600 "$KUBECONFIG_TMP"
+cleanup() {
+  rm -f "$KUBECONFIG_TMP"
+}
+trap cleanup EXIT
+
+rc=0
+push_fetch_preview_kubeconfig "$BASE_APP_NAME" "$APP_NAME" credential "$KUBECONFIG_TMP" || rc=$?
+if [ "$rc" -eq 3 ]; then
+  echo "WARNING: preview namespace $APP_NAME does not exist; nothing to stop under that name." >&2
+  echo "  If the preview is deployed, check that CI_COMMIT_REF_SLUG and DEPLOY_NIX match the deploy job." >&2
+  exit 0
+fi
+if [ "$rc" -ne 0 ]; then
+  exit 1
+fi
+export KUBECONFIG="$KUBECONFIG_TMP"
+echo "Using scoped credential for preview namespace $APP_NAME"
 
 if [ "$APP_TYPE" = "static" ]; then
   # shellcheck source=populate-static-s3.sh
@@ -61,21 +93,10 @@ if kubectl get "s3bucket.s3.techtailors.net/${APP_NAME}-objects" -n "$APP_NAME" 
   static_s3_purge_bucket "$APP_NAME" "${APP_NAME}-objects"
 fi
 
-if ! kubectl get namespace "$APP_NAME" >/dev/null 2>&1; then
-  # Either the preview never deployed, or this job derived a different name
-  # than the deploy did (the bug that left static previews running).
-  echo "WARNING: namespace $APP_NAME does not exist; nothing to stop under that name" >&2
-  kubectl get namespaces -o name | sed -n "s|^namespace/\(${APP_NAME%%-rev-*}-rev-.*\)|  existing preview: \1|p" >&2 || true
-fi
-
-echo "--- Deleting preview resources for $APP_NAME ---"
 if [ "$APP_TYPE" = "static" ]; then
   kubectl delete "s3bucket.s3.techtailors.net/${APP_NAME}" -n "$APP_NAME" --ignore-not-found=true
-  kubectl delete ingress "$APP_NAME" -n garage --ignore-not-found=true
-  kubectl delete ingress "${APP_NAME}-aliases" -n garage --ignore-not-found=true
-  for middleware in redirect-primary cors compress; do
-    kubectl delete "middleware.traefik.io/${APP_NAME}-${middleware}" -n garage --ignore-not-found=true
-  done
 fi
-kubectl delete namespace "$APP_NAME" --ignore-not-found=true --wait=false
+
+echo "--- Removing preview namespace and RBAC for $APP_NAME ---"
+push_remove_preview "$BASE_APP_NAME" "$APP_NAME"
 echo "--- Preview $APP_NAME removed ---"

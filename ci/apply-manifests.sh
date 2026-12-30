@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Apply Kubernetes objects in parallel. Create a namespace only if apply
-# fails because that namespace does not exist, then re-apply.
+# Apply Kubernetes objects in parallel. Namespaces are provisioned by the
+# privileged Push provisioner before the job runs; a deploy credential has no
+# cluster scope and never creates or deletes a Namespace.
 set -euo pipefail
 
 manifest_items() {
@@ -25,16 +26,11 @@ apply_one_manifest() {
   printf '%s\n' "$err" >&2
 
   ns="$(jq -r '.metadata.namespace // empty' "$file")"
-  if [ -z "$ns" ]; then
-    return 1
+  if [ -n "$ns" ] && grep -Fq "namespaces \"${ns}\" not found" <<<"$err"; then
+    echo "ERROR: namespace ${ns} is not provisioned. Run the Push provisioner for this app" >&2
+    echo "  (see docs/guide.md#deploy-credentials-and-provisioning) before deploying." >&2
   fi
-  if ! grep -Fq "namespaces \"${ns}\" not found" <<<"$err"; then
-    return 1
-  fi
-
-  echo "Namespace ${ns} missing; creating and re-applying"
-  kubectl create namespace "$ns" >/dev/null 2>&1 || true
-  kubectl apply -f "$file"
+  return 1
 }
 
 apply_k8s_manifests() {

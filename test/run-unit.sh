@@ -14,6 +14,10 @@ tests=(
   test/preview-mr.sh
   test/deploy-branch-guard.sh
   test/wait-rollout.sh
+  test/deploy-credentials.sh
+  test/credential-boundary.sh
+  test/provision-app.sh
+  test/provision-server.sh
   test/populate-static-s3.sh
   test/static-build.sh
   test/validate-deploy-env.sh

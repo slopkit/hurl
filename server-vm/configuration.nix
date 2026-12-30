@@ -1,12 +1,20 @@
-{ config, pkgs, lib, sshPublicKey ? "", s3-operator, ... }:
+{
+  pkgs,
+  lib,
+  sshPublicKey ? "",
+  s3-operator,
+  ...
+}:
 
 let
-  token  = "CHANGE_ME_CLUSTER_TOKEN";
+  token = "CHANGE_ME_CLUSTER_TOKEN";
 
   coreManifests = ./core-manifests;
-in {
+in
+{
   imports = [
     ./deployed-apps-welcome.nix
+    ./provisioner.nix
   ];
 
   # Minimal NixOS config for a k3s server node
@@ -19,7 +27,11 @@ in {
 
   networking = {
     hostName = "push";
-    firewall.allowedTCPPorts = [ 80 443 6443 ];
+    firewall.allowedTCPPorts = [
+      80
+      443
+      6443
+    ];
   };
 
   # k3s server
@@ -27,7 +39,7 @@ in {
     enable = true;
     role = "server";
     token = token;
-    extraFlags = "--write-kubeconfig-mode 644 --disable=traefik";
+    extraFlags = "--write-kubeconfig-mode 600 --disable=traefik";
 
     # Traefik is disabled above; deploy custom HelmCharts via k3s auto-deploy manifests
     # (symlinked into /var/lib/rancher/k3s/server/manifests by the NixOS k3s module).
@@ -59,40 +71,31 @@ in {
       KbdInteractiveAuthentication = lib.mkDefault false;
     };
   };
+  # The deploy user is the operator SSH login and carries no cluster-admin
+  # rights: no sudo rules, and the k3s kubeconfig is root-only (0600). Deploy
+  # jobs talk to the API with an app-scoped credential and use the provisioner
+  # service for privileged operations.
   users.users.deploy = {
     isNormalUser = true;
     openssh.authorizedKeys.keys = lib.optionals (sshPublicKey != "") [ sshPublicKey ];
   };
+  users.users.root.openssh.authorizedKeys.keys = lib.optionals (sshPublicKey != "") [ sshPublicKey ];
 
-  # Allow deploy user to run kubectl
   environment.systemPackages = with pkgs; [ kubectl ];
-  environment.variables.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
 
-  # Privileged ops run as deploy over SSH (sudo su / k3s / systemctl).
-  security.sudo.extraRules = [{
-    users = [ "deploy" ];
-    commands = [
-      {
-        command = "${pkgs.su}/bin/su";
-        options = [ "NOPASSWD" ];
-      }
-      {
-        command = "${pkgs.k3s}/bin/k3s";
-        options = [ "NOPASSWD" ];
-      }
-      {
-        command = "${pkgs.systemd}/bin/systemctl";
-        options = [ "NOPASSWD" ];
-      }
-    ];
-  }];
+  # Privileged provisioner service: preview namespaces/RBAC, credential
+  # issuance, image import/pull and the welcome banner refresh.
+  push.provision.enable = lib.mkDefault true;
 
   push.welcome.enable = true;
 
   # s3-operator runs on the host, outside cluster DNS, and reaches the Garage
   # admin API named in the S3Instance. The Service's ClusterIP is pinned in
   # core-manifests/s3-garage.yaml; kube-proxy routes it from the node.
-  networking.hosts."10.43.200.10" = [ "garage.garage.svc" "garage.garage.svc.cluster.local" ];
+  networking.hosts."10.43.200.10" = [
+    "garage.garage.svc"
+    "garage.garage.svc.cluster.local"
+  ];
 
   systemd.services.s3-operator = {
     description = "S3 bucket operator";

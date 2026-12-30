@@ -35,7 +35,7 @@ include:
       push_root_domain: example.com
 ```
 
-Pushes to the default branch deploy to production; merge requests deploy a preview at `<app>-rev-<slug>.<rootDomain>`. The runner needs the `nix` and `k8s` tags and access to the cluster: a kubeconfig on the runner, SSH (`DEPLOY_HOST` and `DEPLOY_SSH_PRIVATE_KEY`), or a `KUBECONFIG` CI variable.
+Pushes to the default branch deploy to production; merge requests deploy a preview at `<app>-rev-<slug>.<rootDomain>`. The runner needs the `nix` and `k8s` tags. Deploy jobs hold only an app-scoped credential: provision the app once on the cluster host, store its kubeconfig as `PUSH_DEPLOY_KUBECONFIG_<APP>` (or `PUSH_DEPLOY_KUBECONFIG`) and a provisioning token as `PUSH_PROVISION_TOKEN_<APP>`, and point `PUSH_PROVISION_URL` at the provisioner service. See [deploy credentials and provisioning](docs/guide.md#deploy-credentials-and-provisioning). A job without the scoped credential fails before writing anything.
 
 [apps/](apps/) holds example Dockerfile, static and data apps.
 

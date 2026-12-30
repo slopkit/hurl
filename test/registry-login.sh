@@ -75,19 +75,21 @@ cat >"$WORKDIR/bin/nix" <<'EOF_STUB'
 if [ "$1" = eval ]; then
   echo '{"name":"app","type":"dockerfile","components":{},"dockerfile":"Dockerfile","staticPaths":[],"staticRoot":"","buildCommand":"","buildPackages":[],"env":{}}'
 else
-  printf '[]' >"${!#}"
+  printf '%s' '{"kind":"List","items":[{"kind":"ConfigMap","metadata":{"name":"app","namespace":"app"}}]}' >"${!#}"
 fi
 EOF_STUB
 # After a failed push deploy.sh tries to import the image: never into a real cluster.
-for tool in k3s sudo ssh kubectl; do
+for tool in k3s sudo ssh curl; do
   printf '#!/bin/sh\nexit 1\n' >"$WORKDIR/bin/$tool"
 done
+printf '#!/bin/sh\nexit 0\n' >"$WORKDIR/bin/kubectl"
 chmod +x "$WORKDIR/bin/"*
+: >"$WORKDIR/scoped.kubeconfig"
 
 deploy() {
   local job="$1" runtime="$2"
   env PATH="$WORKDIR/bin:$PATH" HOME="$WORKDIR/home" XDG_RUNTIME_DIR="$WORKDIR/run" TMPDIR="$WORKDIR/tmp" \
-    JOB="$job" JOBS=2 SYNC="$WORKDIR/sync" CONTAINER_RUNTIME="$runtime" PUSH_FLAKE="$ROOT" \
+    JOB="$job" JOBS=2 SYNC="$WORKDIR/sync" CONTAINER_RUNTIME="$runtime" PUSH_FLAKE="$ROOT" PUSH_DEPLOY_KUBECONFIG="$WORKDIR/scoped.kubeconfig" \
     CI_COMMIT_BRANCH=main CI_DEFAULT_BRANCH=main CI_COMMIT_SHA=c0ffee \
     CI_REGISTRY=reg.example.com CI_REGISTRY_IMAGE="reg.example.com/$job" CI_REGISTRY_USER="$job" CI_REGISTRY_PASSWORD=x \
     bash "$ROOT/ci/deploy.sh" "$ROOT/test/fixtures/static-deploy.nix" >"$WORKDIR/$job.log" 2>&1

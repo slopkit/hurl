@@ -18,6 +18,9 @@ spec:
         port: 443
     providers:
       kubernetesIngress:
+        # Static app Ingresses live in the app namespace and point at an
+        # ExternalName Service for the Garage website in `garage`.
+        allowExternalNameServices: true
         publishedService:
           enabled: true
     logs:

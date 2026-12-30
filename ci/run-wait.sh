@@ -22,8 +22,4 @@ if [ "${PUSH_PREVIEW:-}" = "1" ] && push_preview_mr_gone; then
   exec bash "${ci_dir}/stop-preview.sh"
 fi
 
-if [ -n "${KUBECONFIG:-}" ]; then
-  exec bash "$WAIT_SCRIPT" "$DEPLOY_NIX"
-else
-  exec bash "$WAIT_SCRIPT" "$DEPLOY_NIX" "${DEPLOY_HOST:-}"
-fi
+exec bash "$WAIT_SCRIPT" "$DEPLOY_NIX" "${DEPLOY_HOST:-}"

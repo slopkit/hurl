@@ -44,6 +44,11 @@ run_deploy_job() {
   local wait_job
   wait_job="$(resolve_ci_wait_job)"
 
+  provision_e2e_app "$APP_NAME"
+  local slug token
+  slug="$(app_slug "$APP_NAME")"
+  token="e2e-token-${APP_NAME}"
+
   # Local e2e runs from a feature checkout and gitlab-ci-local sets
   # CI_COMMIT_BRANCH from it, so use the documented local opt-in.
   run_gitlab_ci_local() {
@@ -53,11 +58,13 @@ run_deploy_job() {
       --cwd . \
       --shell-executor-no-image \
       --variable "DEPLOY_HOST=${DEPLOY_HOST}" \
-      --variable "DEPLOY_SSH_PORT=${DEPLOY_SSH_PORT}" \
-      --variable "SSH_KEY=${SSH_KEY}" \
       --variable "PUSH_ROOT_DOMAIN=${PUSH_ROOT_DOMAIN:-127.0.0.1.nip.io}" \
+      --variable "DOCKER_REGISTRY=push.local/apps" \
       --variable "CONTAINER_RUNTIME=podman" \
       --variable "CONTAINER_PLATFORM=${CONTAINER_PLATFORM:-linux/amd64}" \
+      --variable "PUSH_PROVISION_URL=${PROVISION_URL}" \
+      --variable "PUSH_PROVISION_TOKEN_${slug}=${token}" \
+      --variable "PUSH_DEPLOY_KUBECONFIG_${slug}=${STATE_DIR}/kubeconfig-${APP_NAME}" \
       --variable "CI_PIPELINE_SOURCE=web" \
       --variable "PUSH_ALLOW_NON_DEFAULT_BRANCH=1" \
       --ignore-predefined-vars CI_PIPELINE_SOURCE \

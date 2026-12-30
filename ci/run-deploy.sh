@@ -19,8 +19,4 @@ ci_dir="$(resolve_push_ci_dir "$ROOT")"
 # shellcheck source=setup-deploy-ci.sh
 . "$ci_dir/setup-deploy-ci.sh"
 
-if [ -n "${KUBECONFIG:-}" ]; then
-  exec bash "$PUSH_SCRIPT" "$DEPLOY_NIX"
-else
-  exec bash "$PUSH_SCRIPT" "$DEPLOY_NIX" "${DEPLOY_HOST:-}"
-fi
+exec bash "$PUSH_SCRIPT" "$DEPLOY_NIX" "${DEPLOY_HOST:-}"
