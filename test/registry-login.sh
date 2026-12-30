@@ -90,7 +90,7 @@ deploy() {
   local job="$1" runtime="$2"
   env PATH="$WORKDIR/bin:$PATH" HOME="$WORKDIR/home" XDG_RUNTIME_DIR="$WORKDIR/run" TMPDIR="$WORKDIR/tmp" \
     JOB="$job" JOBS=2 SYNC="$WORKDIR/sync" CONTAINER_RUNTIME="$runtime" PUSH_FLAKE="$ROOT" PUSH_DEPLOY_KUBECONFIG="$WORKDIR/scoped.kubeconfig" \
-    CI_COMMIT_BRANCH=main CI_DEFAULT_BRANCH=main CI_COMMIT_SHA=c0ffee \
+    CI_COMMIT_BRANCH=main CI_DEFAULT_BRANCH=main CI_COMMIT_SHA=c0ffee PUSH_PRUNE=off \
     CI_REGISTRY=reg.example.com CI_REGISTRY_IMAGE="reg.example.com/$job" CI_REGISTRY_USER="$job" CI_REGISTRY_PASSWORD=x \
     bash "$ROOT/ci/deploy.sh" "$ROOT/test/fixtures/static-deploy.nix" >"$WORKDIR/$job.log" 2>&1
 }
