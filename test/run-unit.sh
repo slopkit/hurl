@@ -5,6 +5,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# On main the job has the real keys of the examples; the tests bring their own.
+for v in "${!PUSH_DEPLOY_KUBECONFIG@}" "${!PUSH_PROVISION_@}"; do unset "$v"; done
+
 tests=(
   test/list-variable-refs.sh
   test/deploy-nix-schema.sh
