@@ -138,7 +138,7 @@ run_pile() {
 assert_eq "run-pile.sh deploy" "$(run_pile deploy)" \
   $'run-deploy apiVersion: v1 key /pile/in/bin/pile-buildah plain\nrun-wait apiVersion: v1 key /pile/in/bin/pile-buildah plain'
 # A deploy that is good but could not prune ends with 75: the wait still runs and
-# the Check ends with that code. Any other failure stops before the wait.
+# the step ends with that code. Any other failure stops before the wait.
 printf '#!/bin/sh\necho run-deploy; exit 75\n' >"$tree/ci/run-deploy.sh"
 rc=0
 out="$(run_pile deploy)" || rc=$?

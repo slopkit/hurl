@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Entrypoint for a Check in Pile, `run-pile.sh deploy` or `run-pile.sh stop`:
+# Entrypoint for a step in Pile, `run-pile.sh deploy` or `run-pile.sh stop`:
 # the GitLab jobs' scripts, with what a shell runner has there set up first.
-# See .pile/shared/ and "Deploying from Pile" in docs/guide.md.
+# See crank/mod.ts and "Deploying from Pile" in docs/guide.md.
 #
 #   PUSH_SECRET_FILES  names of secrets that the app's build wants as files
 set -euo pipefail
@@ -13,7 +13,7 @@ export PUSH_FLAKE PUSH_CLONE_DIR="$PUSH_FLAKE"
 . "$ci_dir/apply-manifests.sh"
 export CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-/pile/in/bin/pile-buildah}"
 
-# A Check has no channel for `<nixpkgs>`, and `nixpkgs#…` would be whatever is
+# A step in Pile has no channel for `<nixpkgs>`, and `nixpkgs#…` would be whatever is
 # newest today. Both are what Push itself is locked to.
 nixpkgs="$(nix eval --impure --raw --expr "(builtins.getFlake \"$PUSH_FLAKE\").inputs.nixpkgs.outPath")"
 export NIX_PATH="nixpkgs=$nixpkgs"
@@ -26,7 +26,7 @@ if [ ! -e "$conf" ]; then
   echo 'unqualified-search-registries = ["docker.io"]' >"$conf"
 fi
 
-# GitLab gives such a secret as a file, Pile as its value. /tmp is this Check's
+# GitLab gives such a secret as a file, Pile as its value. /tmp is this step's
 # own and goes with it.
 for name in DEPLOY_KUBECONFIG ${PUSH_SECRET_FILES:-}; do
   value="$(printenv "$name" || true)"
@@ -37,21 +37,21 @@ for name in DEPLOY_KUBECONFIG ${PUSH_SECRET_FILES:-}; do
   fi
 done
 
-# deploy.sh takes the first for production and the second for a preview. A Check
+# deploy.sh takes the first for production and the second for a preview. A step
 # cannot reach Push's provisioner, which listens on the cluster's host.
 export PUSH_DEPLOY_KUBECONFIG="${DEPLOY_KUBECONFIG:-}" PUSH_PREVIEW_KUBECONFIG="${DEPLOY_KUBECONFIG:-}"
 
 case "${1:-}" in
   deploy)
     # A deploy that is good but could not delete what left deploy.nix ends with
-    # PUSH_PRUNE_FAILED_EXIT. GitLab shows that job orange; a Check can only be
+    # PUSH_PRUNE_FAILED_EXIT. GitLab shows that job orange; a step can only be
     # red, so it goes on to the wait and fails after it.
     rc=0
     bash "$ci_dir/run-deploy.sh" || rc=$?
     if [ "$rc" -ne 0 ] && [ "$rc" -ne "$PUSH_PRUNE_FAILED_EXIT" ]; then
       exit "$rc"
     fi
-    # In the same Check, so the environment is up when the app is.
+    # In the same step, so the environment is up when the app is.
     bash "$ci_dir/run-wait.sh"
     exit "$rc"
     ;;

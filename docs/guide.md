@@ -129,7 +129,7 @@ steps in `test/deploy-prune.sh`):
   then `deploy.sh` ends with exit code 75. The component lists that code under
   `allow_failure: exit_codes`, so the GitLab job is orange, `wait` and the
   stages after it run, and the pipeline passes with a warning. In Pile
-  (`ci/run-pile.sh`) the Check runs the wait and ends with 75, which is red
+  (`ci/run-pile.sh`) the step runs the wait and ends with 75, which is red
   there. A path that is still public because a prune failed has to be seen, so
   look at an orange `deploy` job; the next deploy tries again.
 - The CI/CD variable `PUSH_PRUNE` switches it, whatever its case: `off` (or
@@ -359,30 +359,30 @@ See the [deploy component page](https://gitlab.techtailors.net/explore/catalog/s
 
 ## Deploying from Pile
 
-Pile runs Checks instead of CI jobs. The deploy is the same: the same
-`deploy.nix`, and the scripts the GitLab jobs run. Push shares two Checks,
-`deploy` for the default branch and `preview` for Threads. In `.pile/checks.toml`:
+Pile runs Workflows, written for [Crank](https://code.slopkit.dev/slopkit/crank).
+The deploy is the same: the same `deploy.nix`, and the scripts the GitLab jobs run.
+[crank/](../crank) has two steps, published as `@slopkit/push`: `deploy` for the
+default branch and `preview` for Threads. In `.pile/main.ts`:
 
-```toml
-[use.live]
-from = "push"
-version = "1.3.0"            # a tag or commit of push
-file = "deploy"
-with = { root_domain = "example.com", url = "https://shop.example.com" }
+```ts
+import { main } from "@slopkit/crank/pile";
+import { deploy, preview } from "@slopkit/push";
+import { secrets } from "./org.ts";
 
-[use.push]
-from = "push"
-version = "1.3.0"
-file = "preview"
-with = { root_domain = "example.com" }
+const domain = "example.com";
+export default main({
+  before: { preview: preview({ domain, kubeconfig: secrets.PREVIEW_KUBECONFIG }) },
+  after: (landed) => landed.step({
+    live: deploy({ url: "https://shop.example.com", domain }, { use: { kubeconfig: secrets.DEPLOY_KUBECONFIG } }),
+  }),
+});
 ```
 
-`version` is the tag or commit of push for both, the file and the scripts it runs.
-Further inputs: `secrets` (see below), `deploy_nix`, `environment`, `kubeconfig`,
-`after` (a Check that has to pass first) and `push` (the path of Push's
-repository).
+Both take `manifest` (`deploy.nix`) and `push`, the tag or commit of Push whose
+scripts run. Without it that is the one this version of the package was made with.
+The scripts come from the repository `push` in the same Organisation.
 
-A Thread's preview is at `https://<app>-rev-<name>.<root_domain>`. The name comes
+A Thread's preview is at `https://<app>-rev-<name>.<domain>`. The name comes
 from the Thread's branch, and the address is shown at the Thread. When the Thread
 settles, the preview is removed as `stop_review` does it on GitLab.
 
@@ -397,10 +397,10 @@ repository:
 threads_read_by = ["shop"]
 ```
 
-**Cluster.** Declare `DEPLOY_KUBECONFIG` in `secretspec.toml`: in the profile
-`production` for `deploy`, and in `default` for `preview`. Code of any Thread can
-read what is in `default`, so give previews an account that may do no more than
-they need.
+**Cluster.** Declare the kubeconfigs in `secretspec.toml`, the one for `deploy` in
+the profile `production` and the one for `preview` in `default`. Code of any
+Thread can read what is in `default`, so give previews an account that may do no
+more than they need.
 
 ```toml
 [project]
@@ -408,40 +408,35 @@ name = "shop"
 revision = "1.0"
 
 [profiles.default]
-DEPLOY_KUBECONFIG = { description = "Kubeconfig for previews" }
+PREVIEW_KUBECONFIG = { description = "Kubeconfig for previews" }
 
 [profiles.production]
 DEPLOY_KUBECONFIG = { description = "Kubeconfig for production" }
 ```
 
 The Machine has to offer `nix-build` and `image-build`. When the cluster's API has
-a private address, name it in the Machine's `allow_networks`: Checks do not reach
+a private address, name it in the Machine's `allow_networks`: steps do not reach
 inner networks otherwise. Nothing else in the cluster has to be reachable.
 
-A Check cannot reach the provisioner, which listens on the cluster's host. The
+A step cannot reach the provisioner, which listens on the cluster's host. The
 account for previews therefore makes and removes their namespaces itself.
 
 **Apps with secrets of their own.** Name the secrets that the app reads through
-`variables.NAME` in `deploy.nix` in `secrets`, and those of a private image as
-well. For `deploy` they come from the profile `production`, for `preview` from
-`default`:
+`variables.NAME` in `deploy.nix` in `env`, and those of a private image as well:
 
-```toml
-with = { root_domain = "example.com", url = "https://shop.example.com", secrets = ["SESSION_KEY", "REGISTRY_PULL_USER", "REGISTRY_PULL_PASSWORD"] }
+```ts
+live: deploy({ url, domain }, { use: { kubeconfig: secrets.DEPLOY_KUBECONFIG }, env: [secrets.SESSION_KEY, secrets.REGISTRY_PULL_USER, secrets.REGISTRY_PULL_PASSWORD] }),
 ```
 
-A Check that needs more than the inputs offer goes into the app's own file: copy
-the one from `.pile/shared/` and put values where it has `{{…}}`. The name of a preview's environment
-has to begin with `review/`: that makes it a preview. A deploy that is not one
-runs on the default branch only.
+`preview` takes `env` too, next to its other inputs. There only secrets of the
+profile `default` are allowed.
 
 - Images go to Pile's registry, below the repository. `REGISTRY_PULL_PASSWORD` is
   a Pile token that may read the repository, and `REGISTRY_PULL_USER` any name.
   Without them the cluster gets the token of the run, which ends with it: a pod
   that moves to another node later cannot pull its image.
 - Pile gives secrets as values, GitLab gives some as files. Name those that the
-  app's build wants as files in the `env` of a Check of your own:
-  `PUSH_SECRET_FILES = "CRAM_RELEASE_KEY"`.
+  app's build wants as files in `files`: `files: ["CRAM_RELEASE_KEY"]`.
 - `DEPLOY_HOST` and `DEPLOY_SSH_PRIVATE_KEY` work as on GitLab.
 - `nixpkgs#…` in a build is the nixpkgs Push is locked to.
 
