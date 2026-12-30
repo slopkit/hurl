@@ -29,6 +29,7 @@ job_scripts=(
   ci/run-stop-preview.sh
   ci/lib/deploy-credentials.sh
   ci/lib/provision-client.sh
+  ci/lib/preview-data.sh
 )
 
 for script in "${job_scripts[@]}"; do

@@ -110,3 +110,13 @@ ci_registry_password() { printf '%s' "${CI_REGISTRY_PASSWORD:-${PILE_TOKEN:-}}";
 ci_report_url() {
   [ -z "${PILE_OUTPUT:-}" ] || printf 'url=%s\n' "$1" >>"$PILE_OUTPUT"
 }
+
+# And when its data was copied from the live app, or `never` when it could have
+# been. Pile shows that and offers a fresh copy.
+ci_report_data() {
+  [ -z "${PILE_OUTPUT:-}" ] || printf 'data_copied_at=%s\n' "$1" >>"$PILE_OUTPUT"
+}
+
+# Somebody asked for a fresh copy: with the button in Pile, or with this
+# variable on a deploy job in GitLab.
+ci_fresh_data() { [ "${PUSH_FRESH_DATA:-}" = 1 ] || [ "${PILE_FRESH_DATA:-}" = true ]; }

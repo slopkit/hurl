@@ -7,6 +7,7 @@ in {
     ./env.nix
     ./postgres.nix
     ./object-storage.nix
+    ./preview-data.nix
     ./route.nix
     ./types
   ];

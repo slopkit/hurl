@@ -25,6 +25,7 @@ let
     export PUSH_ADMIN_KUBECONFIG="''${PUSH_ADMIN_KUBECONFIG:-${cfg.adminKubeconfig}}"
     export PUSH_K3S_BIN="''${PUSH_K3S_BIN:-${cfg.k3sBin}}"
     export PUSH_API_SERVER="''${PUSH_API_SERVER:-${cfg.apiServer}}"
+    export PATH="${lib.makeBinPath [ cfg.postgresqlPackage pkgs.python3 ]}:$PATH"
     export PUSH_PRIVILEGED_APPS="''${PUSH_PRIVILEGED_APPS:-${lib.concatStringsSep " " cfg.privilegedApps}}"
     exec ${pkgs.bash}/bin/bash ${helper} "$@"
   '';
@@ -65,6 +66,16 @@ in
       type = lib.types.str;
       default = "${pkgs.k3s}/bin/k3s";
       description = "k3s binary used for privileged image import and pull.";
+    };
+
+    postgresqlPackage = lib.mkOption {
+      type = lib.types.package;
+      default = pkgs.postgresql_18;
+      defaultText = lib.literalExpression "pkgs.postgresql_18";
+      description = ''
+        Postgres whose pg_dump and psql copy live databases for previews
+        (`app.previewData`). As new as the server, or newer.
+      '';
     };
 
     privilegedApps = lib.mkOption {
@@ -115,8 +126,10 @@ in
         kubectl
         bash
         coreutils
+        gnugrep
         systemd
         python3
+        cfg.postgresqlPackage
       ];
       environment = {
         PUSH_PROVISION_TOKENS_FILE = tokensFile;

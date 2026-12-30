@@ -46,6 +46,14 @@ case "$1" in
   remove-preview)
     exit 0
     ;;
+  copy-data)
+    case "$3" in
+      *-rev-refused) echo "ERROR: does not allow copies" >&2; exit 3 ;;
+      *-rev-broken) echo "ERROR: disk full" >&2; exit 1 ;;
+    esac
+    echo '{"copied_at":"2026-12-30T10:00:00Z","kept":false}'
+    exit 0
+    ;;
   image-import)
     cat >/dev/null
     exit 0
@@ -129,6 +137,18 @@ echo "ok: ensure provisions the preview and returns a scoped kubeconfig"
 code="$(api token-example-123456 /v1/preview/credential '{"app":"example","preview":"example-rev-missing"}')"
 [ "$code" = "404" ] || fail "missing preview credential should be 404, got $code"
 echo "ok: credential for a missing preview is 404"
+
+code="$(api token-example-123456 /v1/preview/data '{"app":"example","preview":"example-rev-feature"}')"
+[ "$code" = "200" ] && [ "$(jq -r .copied_at "$workdir/body")" = "2026-12-30T10:00:00Z" ] || fail "a copy should succeed, got $code"
+code="$(api token-example-123456 /v1/preview/data '{"app":"example","preview":"example-rev-feature","fresh":true}')"
+[ "$code" = "200" ] || fail "a fresh copy should succeed, got $code"
+[ "$(grep copy-data "$workdir/helper.log")" = $'helper copy-data example example-rev-feature\nhelper copy-data example example-rev-feature --fresh' ] \
+  || fail "copy-data helper not called as asked: $(cat "$workdir/helper.log")"
+[ "$(api token-example-123456 /v1/preview/data '{"app":"example","preview":"other-rev-a"}')" = "400" ] || fail "data for another app's preview should be 400"
+[ "$(api token-example-123456 /v1/preview/data '{"app":"example","preview":"example-rev-a","fresh":"--fresh"}')" = "400" ] || fail "fresh should be a boolean"
+[ "$(api token-example-123456 /v1/preview/data '{"app":"example","preview":"example-rev-refused"}')" = "409" ] || fail "an app without copies should be 409"
+[ "$(api token-example-123456 /v1/preview/data '{"app":"example","preview":"example-rev-broken"}')" = "500" ] || fail "a failed copy should be 500"
+echo "ok: a preview gets a copy of its own app's data only"
 
 code="$(api token-example-123456 /v1/preview/remove '{"app":"example","preview":"example-rev-feature"}')"
 [ "$code" = "200" ] || fail "remove should succeed, got $code"

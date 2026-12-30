@@ -76,7 +76,7 @@ Deployment that is already `Available` at its current generation as success, so
 a stale "progress deadline exceeded" verdict from an earlier rollout does not
 fail the job. Set `PUSH_ROLLOUT_TIMEOUT` (default `180s`) to change the timeout.
 
-Production deploys run on the default branch. Merge requests get a preview at `<app>-rev-<slug>.<rootDomain>`. Stopping the GitLab environment empties preview S3 buckets (static sites and `objectStorage`), then deletes the preview resources, which drops a preview's database. The s3-operator then deletes the empty Garage bucket and its key. Production buckets and databases stay deletion-protected.
+Production deploys run on the default branch. Merge requests get a preview at `<app>-rev-<slug>.<rootDomain>`. Stopping the GitLab environment empties preview S3 buckets (static sites and `objectStorage`), then deletes the preview resources, which drops a preview's database and its [copies of live data](#previews-with-live-data). The s3-operator then deletes the empty Garage bucket and its key. Production buckets and databases stay deletion-protected.
 
 ### Built static sites
 
@@ -172,6 +172,55 @@ Every component gets `DATABASE_URL` (plus `POSTGRES_DB`, `POSTGRES_USER`,
 envFrom. Pods start once the operators have written the Secrets. Override
 `postgres.instance`, `objectStorage.instance` or `objectStorage.bucket` when
 the cluster names differ. `apps/example-data` reads and writes both.
+
+### Previews with live data
+
+A preview starts empty. With `previewData = "copy"` it starts with a copy of the
+live Postgres database (`postgres`) and of the live volumes (`storage`):
+
+```nix
+{
+  app = {
+    name = "my-app";
+    type = "dockerfile";
+    postgres.enable = true;
+    previewData = "copy";
+  };
+}
+```
+
+**The copy is complete.** Whoever can run code in a preview can read every user's
+data and every secret the app keeps in its database or on its volume, and the
+copied accounts and sessions work on the live app too. Set it only where everybody
+who can push may see all of that.
+
+- Only what the default branch has deployed counts: that deploy leaves a ConfigMap
+  `push-preview-data` in the app's namespace, and the provisioner asks for it. A
+  branch that sets `previewData` itself gets no copy. So the first preview with live
+  data comes after the setting has been deployed.
+- A preview keeps its copy, and what is changed in it, through every deploy, until it
+  is removed. A deploy with `PUSH_FRESH_DATA=1` (in GitLab a variable of the job
+  `deploy_review`; in Pile the button "Fresh copy") puts a new copy in its place. When
+  that copy cannot be made, the preview keeps what it had.
+- A preview from before the setting has data of its own and keeps that until somebody
+  asks for a fresh copy.
+- Files in `objectStorage` are not copied. Rows that point to them have none in the
+  preview.
+- The preview runs next to the live app with the same data: what it does by itself,
+  such as sending mail or calling another service, it does with real addresses. Give it
+  test keys through `variables.NAME`.
+
+**What it costs.** Postgres cannot clone a database that is in use, so the provisioner
+keeps one prepared copy for each app (`push-copy-<app>`), made with `pg_dump` and at
+most a day old, and clones that. On btrfs and XFS a clone, and the copy of a volume,
+shares its blocks with the original: it takes seconds and no space until something
+changes. On other file systems, such as ext4, each preview is a full copy. The prepared
+copy goes with the app's last preview. SQLite databases on a volume are copied whole
+while the app writes to them; its writes wait for as long as one file takes.
+
+Needs the provisioner (`PUSH_PROVISION_URL`). It brings Postgres programs of its own
+(`push.provision.postgresqlPackage`, version 18), which must not be older than the
+server. Clones need a server of version 18 or newer; an older one makes full copies.
 
 ### Deploy credentials and provisioning
 
@@ -304,6 +353,10 @@ repository).
 A Thread's preview is at `https://<app>-rev-<name>.<root_domain>`. The name comes
 from the Thread's branch, and the address is shown at the Thread. When the Thread
 settles, the preview is removed as `stop_review` does it on GitLab.
+
+When nobody looks at a preview for a while, Pile lets it sleep: its processes stop and
+its database, volumes and buckets stay. It wakes with the same data. This needs a Pile
+that knows `sleep` in an environment; an older one refuses the file.
 
 **Cluster.** Declare `DEPLOY_KUBECONFIG` in `secretspec.toml`: in the profile
 `production` for `deploy`, and in `default` for `preview`. Code of any Thread can

@@ -235,7 +235,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         app = identity["app"]
 
-        if self.path in ("/v1/preview/ensure", "/v1/preview/credential", "/v1/preview/remove"):
+        if self.path in ("/v1/preview/ensure", "/v1/preview/credential", "/v1/preview/data", "/v1/preview/remove"):
             self.handle_preview(app, self.path.rsplit("/", 1)[-1])
             return
         if self.path == "/v1/images/pull":
@@ -273,6 +273,22 @@ class Handler(BaseHTTPRequestHandler):
                 self.fail(500, "provisioner produced an empty kubeconfig")
                 return
             self.send_json(200, {"kubeconfig": out})
+            return
+
+        if action == "data":
+            fresh = body.get("fresh", False)
+            if not isinstance(fresh, bool):
+                self.fail(400, "fresh must be true or false")
+                return
+            code, out, stderr = run_helper(["copy-data", app, preview, *(["--fresh"] if fresh else [])])
+            sys.stderr.write(stderr)
+            if code == 3:
+                self.fail(409, stderr.strip())
+                return
+            if code != 0:
+                self.helper_failure(code, stderr)
+                return
+            self.send_json(200, json.loads(out))
             return
 
         if action == "remove":

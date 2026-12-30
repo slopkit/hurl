@@ -213,7 +213,21 @@ fi
 if grep -q 'delete namespace' "$WORKDIR/logs/kubectl"; then
   fail "refused remove-preview must not delete anything"
 fi
+cat >"$WORKDIR/preview-data.py" <<PY
+import sys
+open("$WORKDIR/logs/data", "a").write(" ".join(sys.argv[1:]) + "\n")
+print("{}")
+PY
+export PUSH_PREVIEW_DATA="$WORKDIR/preview-data.py"
+if run_helper copy-data example other-rev-feature >/dev/null 2>&1; then
+  fail "copy-data must refuse a preview of another app"
+fi
+[ ! -e "$WORKDIR/logs/data" ] || fail "a refused copy-data must not reach the data"
+run_helper copy-data example example-rev-feature --fresh >/dev/null || fail "copy-data failed"
 run_helper remove-preview example example-rev-feature || fail "remove-preview failed"
+[ "$(cat "$WORKDIR/logs/data")" = $'copy example example-rev-feature --fresh\nrelease example example-rev-feature' ] \
+  || fail "remove-preview should release the preview's copies, got: $(cat "$WORKDIR/logs/data")"
+echo "ok: copies of live data are made for the app's previews and go with them"
 grep -q 'delete rolebinding example-rev-feature-s3-endpoint-reader -n garage' "$WORKDIR/logs/kubectl" \
   || fail "remove-preview should delete the garage RoleBinding"
 grep -q 'delete namespace example-rev-feature' "$WORKDIR/logs/kubectl" \

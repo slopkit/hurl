@@ -55,6 +55,13 @@ DEPLOY_KUBECONFIG="$(printenv "{{input.kubeconfig}}" || true)" bash "$push/ci/ru
 # The deploy itself tells the address, because Push makes the name.
 [check.preview.environment]
 name = "{{input.environment}}"
+# When nobody looks at it for a while. Its data stays until the Thread settles.
+sleep = '''
+push="$(mktemp -d)/push"
+git clone --quiet "$PILE_URL/$PILE_ORG/{{input.push}}.git" "$push"
+git -C "$push" -c advice.detachedHead=false checkout --quiet "{{use.version}}"
+DEPLOY_KUBECONFIG="$(printenv "{{input.kubeconfig}}" || true)" bash "$push/ci/run-pile.sh" sleep
+'''
 stop = '''
 push="$(mktemp -d)/push"
 git clone --quiet "$PILE_URL/$PILE_ORG/{{input.push}}.git" "$push"

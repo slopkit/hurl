@@ -23,6 +23,7 @@ validate_deploy_env() {
   STATIC_PATHS_JSON="$(jq -c '.staticPaths' <<<"$app_json")"
   STATIC_ROOT="$(jq -r '.staticRoot' <<<"$app_json")"
   STATIC_UPLOAD="$(jq -r '.staticUpload' <<<"$app_json")"
+  PREVIEW_DATA="$(jq -r '.previewData' <<<"$app_json")"
   local cors_enable
   cors_enable="$(jq -r '.corsEnable' <<<"$app_json")"
   BUILD_COMMAND="$(jq -r '.buildCommand' <<<"$app_json")"

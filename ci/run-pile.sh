@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Entrypoint for a Check in Pile, `run-pile.sh deploy` or `run-pile.sh stop`:
+# Entrypoint for a Check in Pile, `run-pile.sh deploy`, `sleep` or `stop`:
 # the GitLab jobs' scripts, with what a shell runner has there set up first.
 # See .pile/shared/ and "Deploying from Pile" in docs/guide.md.
 #
@@ -45,9 +45,10 @@ case "${1:-}" in
     # In the same Check, so the environment is up when the app is.
     exec bash "$ci_dir/run-wait.sh"
     ;;
+  sleep) PUSH_PREVIEW_SLEEP=1 exec bash "$ci_dir/run-stop-preview.sh" ;;
   stop) exec bash "$ci_dir/run-stop-preview.sh" ;;
   *)
-    echo "Usage: run-pile.sh deploy|stop" >&2
+    echo "Usage: run-pile.sh deploy|sleep|stop" >&2
     exit 2
     ;;
 esac

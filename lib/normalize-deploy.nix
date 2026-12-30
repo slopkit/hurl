@@ -132,6 +132,7 @@ let
       staticPaths = evaluated.staticPaths or [ ];
       staticRoot = evaluated.staticRoot or "";
       staticUpload = evaluated.staticUpload or true;
+      previewData = evaluated.previewData or "empty";
       corsEnable = (evaluated.cors or { }).enable or false;
       buildCommand = (evaluated.build or { }).command or "";
       buildPackages = (evaluated.build or { }).packages or [ "bun" ];

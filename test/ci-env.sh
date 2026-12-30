@@ -139,6 +139,10 @@ assert_eq "run-pile.sh deploy" "$(run_pile deploy)" \
   $'run-deploy apiVersion: v1 key /pile/in/bin/pile-buildah plain\nrun-wait apiVersion: v1 key /pile/in/bin/pile-buildah plain'
 assert_eq "short image names are Docker Hub's" "$(cat "$WORKDIR/home/.config/containers/registries.conf")" 'unqualified-search-registries = ["docker.io"]'
 assert_eq "run-pile.sh stop" "$(run_pile stop)" "run-stop-preview apiVersion: v1 key /pile/in/bin/pile-buildah plain"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "sleep=$PUSH_PREVIEW_SLEEP"\n' >"$tree/ci/run-stop-preview.sh"
+assert_eq "run-pile.sh sleep" "$(run_pile sleep)" "sleep=1"
+assert_eq "run-pile.sh stop is no sleep" "$(run_pile stop)" "sleep="
 
 # The key of a preview: the project's own, or the provisioner's.
 # shellcheck disable=SC2016
@@ -149,7 +153,7 @@ assert_eq "without a kubeconfig the provisioner is asked" "$(own_key DEPLOY_KUBE
 
 # The shared Check hands on a kubeconfig that is there, and lives without one.
 command_of() { sed -n 's/^\(DEPLOY_KUBECONFIG=.*\) bash .*/\1/p' "$ROOT/.pile/shared/preview.toml" | sort -u | sed "s/{{input.kubeconfig}}/$1/"; }
-assert_eq "preview.toml: run and stop take the same" "$(command_of X | wc -l)" 1
+assert_eq "preview.toml: run, sleep and stop take the same" "$(command_of X | wc -l)" 1
 assert_eq "preview.toml: a kubeconfig" "$(KEY=value bash -euc "$(command_of KEY); echo \"\$DEPLOY_KUBECONFIG\"")" value
 assert_eq "preview.toml: none" "$(bash -euc "$(command_of ""); echo \"[\$DEPLOY_KUBECONFIG]\"")" "[]"
 
