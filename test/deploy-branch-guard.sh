@@ -99,7 +99,7 @@ run_deploy() {
     -u PUSH_DEPLOY_KUBECONFIG -u PUSH_DEPLOY_KUBECONFIG_STATIC \
     -u PUSH_PROVISION_URL -u PUSH_PROVISION_TOKEN -u PUSH_PROVISION_TOKEN_STATIC \
     PATH="$WORKDIR/bin:$PATH" PUSH_FLAKE="$ROOT" CI_PROJECT_DIR="$WORKDIR" \
-    "$@" bash "$ROOT/ci/deploy.sh" test/fixtures/static-deploy.nix \
+    PUSH_PRUNE=off "$@" bash "$ROOT/ci/deploy.sh" test/fixtures/static-deploy.nix \
     >"$WORKDIR/out" 2>"$WORKDIR/err"
   status=$?
   set -e

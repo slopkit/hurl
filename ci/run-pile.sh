@@ -9,6 +9,8 @@ set -euo pipefail
 ci_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PUSH_FLAKE="$(dirname "$ci_dir")"
 export PUSH_FLAKE PUSH_CLONE_DIR="$PUSH_FLAKE"
+# shellcheck source=apply-manifests.sh
+. "$ci_dir/apply-manifests.sh"
 export CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-/pile/in/bin/pile-buildah}"
 
 # A Check has no channel for `<nixpkgs>`, and `nixpkgs#…` would be whatever is
@@ -41,9 +43,17 @@ export PUSH_DEPLOY_KUBECONFIG="${DEPLOY_KUBECONFIG:-}" PUSH_PREVIEW_KUBECONFIG="
 
 case "${1:-}" in
   deploy)
-    bash "$ci_dir/run-deploy.sh"
+    # A deploy that is good but could not delete what left deploy.nix ends with
+    # PUSH_PRUNE_FAILED_EXIT. GitLab shows that job orange; a Check can only be
+    # red, so it goes on to the wait and fails after it.
+    rc=0
+    bash "$ci_dir/run-deploy.sh" || rc=$?
+    if [ "$rc" -ne 0 ] && [ "$rc" -ne "$PUSH_PRUNE_FAILED_EXIT" ]; then
+      exit "$rc"
+    fi
     # In the same Check, so the environment is up when the app is.
-    exec bash "$ci_dir/run-wait.sh"
+    bash "$ci_dir/run-wait.sh"
+    exit "$rc"
     ;;
   sleep) PUSH_PREVIEW_SLEEP=1 exec bash "$ci_dir/run-stop-preview.sh" ;;
   stop) exec bash "$ci_dir/run-stop-preview.sh" ;;

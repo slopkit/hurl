@@ -26,6 +26,8 @@ tests=(
   test/static-build.sh
   test/validate-deploy-env.sh
   test/apply-manifests.sh
+  test/prune-manifests.sh
+  test/deploy-prune.sh
   test/ci-env.sh
   test/push-clone.sh
   test/nix-ci-conf.sh
