@@ -30,6 +30,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Two `dockerfile` deploys on one runner no longer use each other's registry login. All jobs of a shell runner are one user and shared podman's login file, so the later login replaced the earlier one, whose push failed with `requested access to the resource is denied`. Each deploy now logs in to a file of its own (`REGISTRY_AUTH_FILE`, or `DOCKER_CONFIG` for docker) and deletes it at the end. The logins that were there, for Docker Hub or a private base image, are copied into it.
 - Static sites upload within seconds from a runner that does not reach the cluster's inner network: through a port-forward of the cluster's API. The upload used to try for minutes before a pod in the cluster took over, and removing a preview could not empty its bucket at all.
 - Deploy jobs no longer write `~/.config/nix/nix.conf` on the runner. The file was shared by every job on the host and named `https://cache.nixos.org` as the only cache, so later jobs of any project compiled what `cache.slopkit.dev` already had. The settings and the job token now live in a file of the job (`NIX_USER_CONF_FILES`), the caches are the host's unless `NIX_CI_SUBSTITUTERS` is set, and a file left by an earlier Push job is deleted.
 - A pipeline that outlives its merge request no longer deploys a preview when the source branch was kept: `deploy_review` skips and `wait_review` removes the preview once the target branch contains the commit. Before, only a deleted source branch counted.

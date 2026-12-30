@@ -64,6 +64,12 @@ them on a feature branch still fails before the cluster is touched. Previews
 branches. For a local run off the default branch, set
 `PUSH_ALLOW_NON_DEFAULT_BRANCH=1`.
 
+A `dockerfile` deploy logs in to the registry in a file of its own
+(`REGISTRY_AUTH_FILE`, or `DOCKER_CONFIG` for docker) that it deletes when it
+ends, so deploys on one runner do not replace each other's login. It starts as a
+copy of the logins the runner's user or the job has, for private base images and
+Docker Hub.
+
 After apply, `wait` blocks until the rollout finishes (`kubectl rollout status`,
 or S3Bucket ready for static apps). It needs `deploy` optionally, and treats a
 Deployment that is already `Available` at its current generation as success, so

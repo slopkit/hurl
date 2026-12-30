@@ -91,7 +91,7 @@ assert_eq "Pile: address of the preview" "$(cat "$WORKDIR/output")" url=https://
 login() {
   printf '#!/bin/sh\nshift\necho "$* $(cat)"\n' >"$WORKDIR/runtime"
   chmod +x "$WORKDIR/runtime"
-  env "$@" CONTAINER_RUNTIME="$WORKDIR/runtime" REGISTRY_PULL_USER=reader REGISTRY_PULL_PASSWORD=read-only \
+  env "$@" HOME="$WORKDIR" TMPDIR="$WORKDIR" CONTAINER_RUNTIME="$WORKDIR/runtime" REGISTRY_PULL_USER=reader REGISTRY_PULL_PASSWORD=read-only \
     bash -c '. "$0"; login_container_registry' "$ROOT/ci/registry-login.sh" | tail -n 1
 }
 assert_eq "Pile: images are pushed as the run" "$(login "${pile_env[@]}" PILE_URL=https://pile.example.com)" \
