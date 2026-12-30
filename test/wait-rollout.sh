@@ -185,4 +185,21 @@ if run_wait "$ROOT/apps/example/deploy.nix"; then
 fi
 echo "ok: kubectl failure fails the wait"
 
+# deploy.sh tests the wait before it prunes, which runs it with errexit off. A
+# component that is not ready must still fail it when a later one is ready.
+cat >"$WORKDIR/bin/kubectl" <<EOF
+#!/usr/bin/env bash
+echo "kubectl \$*" >>"$WORKDIR/logs"
+case "\$*" in
+  "rollout status deployment/backend -n example-web --timeout=180s") exit 1 ;;
+  "rollout status deployment/frontend -n example-web --timeout=180s") exit 0 ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$WORKDIR/bin/kubectl"
+if run_wait "$ROOT/apps/example-web/deploy.nix" 2>/dev/null; then
+  fail "wait_for_rollout should fail when one component is not ready, whatever the others do"
+fi
+echo "ok: one component that is not ready fails the wait"
+
 echo "All wait-rollout tests passed."

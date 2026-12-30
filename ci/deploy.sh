@@ -22,6 +22,10 @@ set -euo pipefail
 #   CONTAINER_RUNTIME  Container CLI (default: podman)
 #   CONTAINER_PLATFORM OCI platform for builds/pulls (default: linux/amd64)
 #   PUSH_ROOT_DOMAIN  Ingress root domain (default: 127.0.0.1.nip.io for deploy@127.0.0.1)
+#   PUSH_PRUNE         off: do not delete what left deploy.nix; dry-run: only say what would go
+#
+# Exit code PUSH_PRUNE_FAILED_EXIT (75): the deploy is good, but deleting what
+# left deploy.nix failed. The component's jobs allow that code to fail.
 #
 # Example (monorepo):
 #   PUSH_ALLOW_NON_DEFAULT_BRANCH=1 ./ci/deploy.sh ./apps/my-app/deploy.nix deploy@127.0.0.1
@@ -120,6 +124,15 @@ ensure_static_nginx_image() {
   push_provision_json "$app" POST /v1/images/pull \
     "$(jq -n --arg app "$app" --arg image "$STATIC_NGINX_IMAGE" --arg platform "$CONTAINER_PLATFORM" \
       '{app: $app, image: $image, platform: $platform}')" >/dev/null
+}
+
+# Delete what left deploy.nix, once this deploy's rollout is ready (the wait job
+# checks it again later). apply-manifests.sh says what may go and why, and what
+# the exit code is when that fails.
+prune_removed() {
+  # shellcheck source=wait-rollout.sh
+  . "$_DEPLOY_SCRIPT_DIR/wait-rollout.sh"
+  prune_after_rollout "$(resolve_manifests 2>/dev/null || true)" "$APP_NAME"
 }
 
 refresh_vm_welcome() {
@@ -349,7 +362,16 @@ apply_manifests
 finish_static_deploy
 write_preview_dotenv
 refresh_vm_welcome
+# The deploy has succeeded by now. A prune that failed does not make it red: the
+# job ends orange (PUSH_PRUNE_FAILED_EXIT, which the component allows to fail)
+# once everything else is done.
+prune_rc=0
+prune_removed || prune_rc=$?
 
 echo ""
 echo "=== Deployment complete: $APP_NAME ==="
 echo "Monitor: kubectl get all -n $APP_NAME"
+if [ "$prune_rc" -ne 0 ]; then
+  echo "=== The prune of what left deploy.nix failed (see PRUNE FAILED above); exit ${PUSH_PRUNE_FAILED_EXIT} ===" >&2
+  exit "$PUSH_PRUNE_FAILED_EXIT"
+fi

@@ -165,6 +165,11 @@ spec:
   extends:
     - .push:cluster
     - .push:production-rules
+  # ci/deploy.sh ends with 75 when the rollout is good and deleting what left
+  # deploy.nix failed (PUSH_PRUNE_FAILED_EXIT in ci/apply-manifests.sh). The
+  # job is orange, not red, and `wait` and the stages after it still run.
+  allow_failure:
+    exit_codes: [75]
   # A vendored ci/ (Push itself) wins over the fetched Push tree.
   script:
     - bash "$(test -f ci/run-deploy.sh && echo ci || echo "${PUSH_CLONE_DIR:-.push}/ci")/run-deploy.sh"
@@ -191,7 +196,10 @@ spec:
     url: $PUSH_ENVIRONMENT_URL
     on_stop: stop_review
     auto_stop_in: 1 week
+  # Also when the job is orange: the environment URL and the preview's name come
+  # from this file.
   artifacts:
+    when: always
     reports:
       dotenv: push-environment.env
   rules: !reference [.push:review-rules, rules]

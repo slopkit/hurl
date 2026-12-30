@@ -125,7 +125,7 @@ echo "ok: Pile: the default branch and previews deploy"
 # run-pile.sh: secrets become files, deploy waits, stop stops.
 tree="$WORKDIR/push"
 mkdir -p "$tree/ci"
-cp "$ROOT/ci/run-pile.sh" "$tree/ci/"
+cp "$ROOT/ci/run-pile.sh" "$ROOT/ci/apply-manifests.sh" "$tree/ci/"
 for script in run-deploy run-wait run-stop-preview; do
   # shellcheck disable=SC2016
   printf '#!/bin/sh\necho "%s $(cat "$DEPLOY_KUBECONFIG") $(cat "$SIGN_KEY") $CONTAINER_RUNTIME $PLAIN"\n' "$script" >"$tree/ci/$script.sh"
@@ -137,6 +137,20 @@ run_pile() {
 }
 assert_eq "run-pile.sh deploy" "$(run_pile deploy)" \
   $'run-deploy apiVersion: v1 key /pile/in/bin/pile-buildah plain\nrun-wait apiVersion: v1 key /pile/in/bin/pile-buildah plain'
+# A deploy that is good but could not prune ends with 75: the wait still runs and
+# the Check ends with that code. Any other failure stops before the wait.
+printf '#!/bin/sh\necho run-deploy; exit 75\n' >"$tree/ci/run-deploy.sh"
+rc=0
+out="$(run_pile deploy)" || rc=$?
+assert_eq "run-pile.sh deploy after a failed prune" "$out" $'run-deploy\nrun-wait apiVersion: v1 key /pile/in/bin/pile-buildah plain'
+assert_eq "run-pile.sh ends with the code of the failed prune" "$rc" 75
+printf '#!/bin/sh\necho run-deploy; exit 3\n' >"$tree/ci/run-deploy.sh"
+rc=0
+out="$(run_pile deploy)" || rc=$?
+assert_eq "run-pile.sh stops at a deploy that failed" "$out" "run-deploy"
+assert_eq "run-pile.sh ends with the code of the failed deploy" "$rc" 3
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "run-deploy $(cat "$DEPLOY_KUBECONFIG") $(cat "$SIGN_KEY") $CONTAINER_RUNTIME $PLAIN"\n' >"$tree/ci/run-deploy.sh"
 assert_eq "short image names are Docker Hub's" "$(cat "$WORKDIR/home/.config/containers/registries.conf")" 'unqualified-search-registries = ["docker.io"]'
 assert_eq "run-pile.sh stop" "$(run_pile stop)" "run-stop-preview apiVersion: v1 key /pile/in/bin/pile-buildah plain"
 if run_pile destroy 2>/dev/null; then fail "run-pile.sh took an unknown word"; fi

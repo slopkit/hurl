@@ -5,6 +5,7 @@ let
 in {
   imports = [
     ./env.nix
+    ./labels.nix
     ./postgres.nix
     ./object-storage.nix
     ./route.nix

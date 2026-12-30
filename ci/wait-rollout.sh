@@ -164,7 +164,9 @@ wait_rollout_loaded() {
 
   if [ "$(jq 'length' <<<"$COMPONENTS_JSON")" -gt 0 ]; then
     while read -r name; do
-      wait_deployment "$name" "$APP_NAME" "$timeout"
+      # Explicit: a caller that tests this function (deploy.sh does, before it
+      # prunes) runs it with errexit off, and the loop would go on.
+      wait_deployment "$name" "$APP_NAME" "$timeout" || return 1
     done < <(jq -r 'keys[]' <<<"$COMPONENTS_JSON")
     return 0
   fi
