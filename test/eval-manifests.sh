@@ -211,4 +211,36 @@ assert_contains "main ingress keeps SSO" "$MAIN_INGRESS" "authelia-authelia@kube
 assert_not_contains "main ingress does not list the public path" "$MAIN_INGRESS" '"path":"/public"'
 assert_not_contains "no public ingress without publicPaths" "$EXAMPLE" '-public'
 
+# Every object carries the label a deploy prunes by, with its namespace as the
+# value, and no pod template or selector gains a label (a rollout would restart
+# and a selector is immutable).
+PUSH_APP_LABEL="push.slopkit.dev/app-name"
+for deploy_nix in \
+  "$ROOT/apps/example/deploy.nix" "$ROOT/apps/example-static/deploy.nix" \
+  "$ROOT/apps/example-web/deploy.nix" "$ROOT/apps/example-data/deploy.nix" \
+  "$ROOT/test/fixtures/sso-public-paths.nix" "$ROOT/test/fixtures/static-nginx-deploy.nix" \
+  "$ROOT/test/fixtures/static-extra-domains.nix" "$ROOT/test/fixtures/static-cors.nix" \
+  "$ROOT/test/fixtures/static-cors-headers.nix" "$ROOT/test/fixtures/extra-ports-deploy.nix" \
+  "$ROOT/test/fixtures/drain-deploy.nix" "$ROOT/test/fixtures/remote-image-deploy.nix"; do
+  LABELLED="$(nix eval --impure --json --expr "
+    let
+      push = builtins.getFlake \"${ROOT}\";
+      eval = push.lib.x86_64-linux.mkAppEval { deployNix = /. + \"${deploy_nix#/}\"; };
+    in map (o: {
+      kind = o.kind;
+      name = o.metadata.name;
+      namespace = o.metadata.namespace or \"\";
+      labels = o.metadata.labels or {};
+      selector = o.spec.selector.matchLabels or {};
+      templateLabels = o.spec.template.metadata.labels or {};
+    }) eval.config.kubernetes.objects
+  ")"
+  name="${deploy_nix##*/}"
+  [ "$(jq 'length' <<<"$LABELLED")" -gt 0 ] || { echo "FAIL: $name has no objects" >&2; exit 1; }
+  BAD="$(jq -c --arg l "$PUSH_APP_LABEL" '.[] | select(.namespace == "" or .labels[$l] != .namespace) | {kind, name}' <<<"$LABELLED")"
+  [ -z "$BAD" ] || { echo "FAIL: $name: objects without $PUSH_APP_LABEL=<namespace>: $BAD" >&2; exit 1; }
+  BAD="$(jq -c '.[] | select(.kind == "Deployment") | select(.selector != {app: .name} or .templateLabels != {app: .name}) | {name, selector, templateLabels}' <<<"$LABELLED")"
+  [ -z "$BAD" ] || { echo "FAIL: $name: the label reached a selector or pod template: $BAD" >&2; exit 1; }
+  echo "ok: $name: every object carries $PUSH_APP_LABEL, selectors and pod templates are as before"
+done
 echo "All manifest eval tests passed."
