@@ -50,7 +50,8 @@ ci_preview_slug() {
   fi
   # `review/{branch}` or `review/{thread}`. The run that stops a preview gets
   # the same name, whatever happened to the branch since.
-  local slug="${PILE_ENVIRONMENT##*/}"
+  local slug="${PILE_ENVIRONMENT:-}"
+  slug="${slug##*/}"
   # Threads work on `thread/<title>-<id>`.
   slug="${slug#thread-}"
   # preview.sh cuts names that are too long for DNS, and two long names that

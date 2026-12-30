@@ -115,16 +115,24 @@ cat >"$WORKDIR/bin/kubectl" <<KUBE
 echo "kubectl \$*" >>"$WORKDIR/kubectl.log"
 [ "\$1" != get ] || [[ "\$2" != s3bucket.* ]]
 KUBE
+# The provisioner: every request succeeds.
+cat >"$WORKDIR/bin/curl" <<CURL
+#!/usr/bin/env bash
+echo "curl \$*" >>"$WORKDIR/curl.log"
+while [ \$# -gt 0 ]; do [ "\$1" != -o ] || out="\$2"; shift; done
+echo '{"kubeconfig":"apiVersion: v1"}' >"\$out"
+printf 200
+CURL
 printf '#!/usr/bin/env bash\nexit 1\n' >"$WORKDIR/bin/nix"
 printf '#!/usr/bin/env bash\necho deployed >>"%s"\n' "$WORKDIR/deploy.log" >"$WORKDIR/bin/deploy"
-chmod +x "$WORKDIR/bin/kubectl" "$WORKDIR/bin/nix" "$WORKDIR/bin/deploy"
-: >"$WORKDIR/kubeconfig"
+chmod +x "$WORKDIR/bin/kubectl" "$WORKDIR/bin/nix" "$WORKDIR/bin/deploy" "$WORKDIR/bin/curl"
 run_job() {
   : >"$WORKDIR/kubectl.log"
+  : >"$WORKDIR/curl.log"
   : >"$WORKDIR/deploy.log"
   (
     cd "$CI_PROJECT_DIR"
-    PATH="$WORKDIR/bin:$PATH" KUBECONFIG="$WORKDIR/kubeconfig" PUSH_FLAKE="$ROOT" \
+    PATH="$WORKDIR/bin:$PATH" PUSH_PROVISION_URL=http://provisioner.test PUSH_PROVISION_TOKEN=token-123456789 PUSH_FLAKE="$ROOT" \
       PUSH_SCRIPT="$WORKDIR/bin/deploy" DEPLOY_NIX=deploy.nix PUSH_PREVIEW=1 \
       PUSH_APP_NAME=app-rev-branch PUSH_APP_TYPE=dockerfile \
       bash "$ROOT/ci/$1"
@@ -136,7 +144,7 @@ run_job run-deploy.sh || fail "the skipped deploy should be green: $(cat "$WORKD
 [ ! -s "$WORKDIR/deploy.log" ] || fail "a merged merge request should not deploy a preview"
 [ -f "$CI_PROJECT_DIR/push-environment.env" ] || fail "the skipped deploy should still write its dotenv"
 run_job run-wait.sh || fail "the wait job should tear down: $(cat "$WORKDIR/job.log")"
-grep -q '^kubectl delete namespace app-rev-branch ' "$WORKDIR/kubectl.log" \
+grep -q /v1/preview/remove "$WORKDIR/curl.log" \
   || fail "the wait job should delete the preview of a merged merge request"
 echo "ok: merged: deploy skips, wait tears down"
 
@@ -144,7 +152,7 @@ mr open
 run_job run-deploy.sh || fail "an open merge request should deploy: $(cat "$WORKDIR/job.log")"
 [ -s "$WORKDIR/deploy.log" ] || fail "an open merge request should deploy its preview"
 run_job run-wait.sh || true
-if grep -q ' delete ' "$WORKDIR/kubectl.log"; then
+if grep -q ' delete ' "$WORKDIR/kubectl.log" || grep -q /v1/preview/remove "$WORKDIR/curl.log"; then
   fail "the wait job must not remove an open merge request's preview"
 fi
 echo "ok: open: deploy runs, wait removes nothing"

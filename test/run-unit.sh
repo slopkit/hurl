@@ -5,6 +5,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# On main the job has the real keys of the examples; the tests bring their own.
+for v in "${!PUSH_DEPLOY_KUBECONFIG@}" "${!PUSH_PROVISION_@}"; do unset "$v"; done
+
 tests=(
   test/list-variable-refs.sh
   test/deploy-nix-schema.sh
@@ -14,6 +17,10 @@ tests=(
   test/preview-mr.sh
   test/deploy-branch-guard.sh
   test/wait-rollout.sh
+  test/deploy-credentials.sh
+  test/credential-boundary.sh
+  test/provision-app.sh
+  test/provision-server.sh
   test/populate-static-s3.sh
   test/static-build.sh
   test/validate-deploy-env.sh

@@ -15,14 +15,56 @@
     diskSize = 20480;
     graphics = false;
     forwardPorts = [
-      { from = "host"; host.port = 2222; guest.port = 22; }
-      { from = "host"; host.port = 18080; guest.port = 80; }
-      { from = "host"; host.port = 18443; guest.port = 443; }
-      { from = "host"; host.port = 16443; guest.port = 6443; }
+      {
+        from = "host";
+        host.port = 2222;
+        guest.port = 22;
+      }
+      {
+        from = "host";
+        host.port = 18080;
+        guest.port = 80;
+      }
+      {
+        from = "host";
+        host.port = 18443;
+        guest.port = 443;
+      }
+      {
+        from = "host";
+        host.port = 16443;
+        guest.port = 6443;
+      }
+      {
+        from = "host";
+        host.port = 18787;
+        guest.port = 7878;
+      }
     ];
   };
 
-  environment.systemPackages = with pkgs; [ curl k9s ];
+  # QEMU user-net hostfwd reaches the guest's default address, not loopback.
+  push.provision.host = "0.0.0.0";
+  push.provision.apiServer = "https://127.0.0.1:16443";
+  networking.firewall.allowedTCPPorts = [ 7878 ];
+  # Test-only tokens for the example apps the local e2e suite deploys.
+  push.provision.tokens = {
+    example = "e2e-token-example";
+    example-static = "e2e-token-example-static";
+    example-web = "e2e-token-example-web";
+    example-data = "e2e-token-example-data";
+  };
+  push.provision.registries = {
+    example = "push.local/apps";
+    example-static = "push.local/apps";
+    example-web = "push.local/apps";
+    example-data = "push.local/apps";
+  };
+
+  environment.systemPackages = with pkgs; [
+    curl
+    k9s
+  ];
 
   push.welcome.testMode = true;
   push.welcome.hostHttpPort = 18080;

@@ -14,7 +14,7 @@ VM_LOG_READY_FILE="${STATE_DIR}/vm-log.ready"
 VM_LOG_TAIL_PID_FILE="${STATE_DIR}/vm-log-tail.pid"
 VM_REUSED=0
 VM_PUBKEY_FILE="${STATE_DIR}/vm-pubkey"
-VM_BUILD_RECIPE="impure-7"
+VM_BUILD_RECIPE="impure-8"
 APP_NAME="${APP_NAME:-example}"
 DEFAULT_DEPLOY_NIX="apps/example/deploy.nix"
 DEFAULT_E2E_DEPLOY_NIX=(
@@ -66,8 +66,40 @@ ssh_cmd() {
     "$@"
 }
 
+# The harness keeps the admin kubeconfig on the VM; the deploy user no longer
+# can read it. Admin verification runs as root.
 remote_kubectl() {
-  ssh_cmd deploy@127.0.0.1 "KUBECONFIG=$KUBECONFIG_PATH $*"
+  ssh_cmd root@127.0.0.1 "KUBECONFIG=$KUBECONFIG_PATH $*"
+}
+
+PROVISION_URL="${PUSH_PROVISION_URL:-http://127.0.0.1:18787}"
+
+app_slug() {
+  printf '%s' "$1" | tr '[:lower:]' '[:upper:]' | tr -c 'A-Z0-9' '_'
+}
+
+wait_for_provisioner() {
+  log "Waiting for the Push provisioner on ${PROVISION_URL}"
+  local i
+  for i in $(seq 1 60); do
+    if curl -fsS "${PROVISION_URL}/healthz" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  die "Timed out waiting for the Push provisioner at ${PROVISION_URL}"
+}
+
+# Provision the app and write its production kubeconfig to test state.
+provision_e2e_app() {
+  local app="$1"
+  local out="${STATE_DIR}/kubeconfig-${app}"
+  log "Provisioning app ${app} and issuing its scoped credential"
+  ssh_cmd root@127.0.0.1 \
+    "PUSH_ADMIN_KUBECONFIG=${KUBECONFIG_PATH} push-provisioner provision-app ${app}" \
+    >"$out" || die "provision-app ${app} failed"
+  chmod 600 "$out"
+  grep -q 'token:' "$out" || die "provision-app ${app} did not return a kubeconfig"
 }
 
 vm_pubkey_stamp() {

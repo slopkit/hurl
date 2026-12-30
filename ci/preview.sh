@@ -31,14 +31,26 @@ push_preview_name_limit() {
   printf '%s' "$limit"
 }
 
+# The preview name must keep the "<base>-rev-" prefix: the provisioner and
+# stop-preview both rely on it to recognise a preview of its app. Truncate the
+# branch slug instead of the prefix; fail when the base alone leaves no room.
 push_preview_app_name() {
-  local base slug name limit="${3:-63}"
+  local base slug prefix room limit="${3:-63}"
   base="$(push_preview_dns_label "${1:?}")"
   slug="$(push_preview_dns_label "${2:?}")"
-  name="${base}-rev-${slug}"
-  name="$(printf '%s' "$name" | cut -c1-"$limit")"
-  name="${name%-}"
-  printf '%s\n' "$name"
+  prefix="${base}-rev-"
+  if [ "${#prefix}" -ge "$limit" ]; then
+    echo "ERROR: app name '${base}' cannot form a preview name within ${limit} characters (needs '${prefix}' plus a slug)" >&2
+    return 1
+  fi
+  room=$((limit - ${#prefix}))
+  slug="$(printf '%s' "$slug" | cut -c1-"$room")"
+  slug="${slug%-}"
+  if [ -z "$slug" ]; then
+    echo "ERROR: branch slug '${2:-}' leaves no room for a preview slug within ${limit} characters" >&2
+    return 1
+  fi
+  printf '%s\n' "${prefix}${slug}"
 }
 
 push_preview_environment_url() {

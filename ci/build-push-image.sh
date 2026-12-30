@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Build a container image and push it (or import into k3s on failure).
+# Build a container image and push it (or import through the privileged
+# provisioner on failure).
 # Requires: CONTAINER_RUNTIME, CONTAINER_PLATFORM, REPO_ROOT
-# Optional: VM_HOST, SSH_KEY, DEPLOY_SSH_PORT, KUBECONFIG, PUSH_FLAKE / PUSH_CLONE_DIR
+# Optional: APP_NAME, PUSH_FLAKE / PUSH_CLONE_DIR
 # Sets IMAGE to the last built image reference.
-# Expects resolve_push_flake_path (push-clone.sh) and ssh_common_opts (lib/ssh.sh).
+# Expects resolve_push_flake_path (push-clone.sh) and push_provision_upload
+# (lib/provision-client.sh).
 
 prepare_nginx_static_config() {
   local dockerfile_path="$1"
@@ -24,66 +26,27 @@ prepare_nginx_static_config() {
   echo "  nginx config: $nginx_conf"
 }
 
-import_image_to_vm() {
-  local ssh_opts
-  mapfile -t ssh_opts < <(ssh_common_opts)
-
-  import_via() {
-    local target="$1" remote_cmd="$2"
-    "$CONTAINER_RUNTIME" save "$IMAGE" | ssh "${ssh_opts[@]}" "$target" "$remote_cmd"
-  }
-
-  # The server VM's NOPASSWD rule names k3s by its store path; sudo does not
-  # match it through the /run/current-system/sw/bin symlink, so resolve first.
-  import_via "$VM_HOST" 'sudo -n "$(readlink -f "$(command -v k3s)")" ctr images import -'
-}
-
-can_import_image_locally() {
-  command -v kubectl >/dev/null 2>&1 || return 1
-  if [ -n "${KUBECONFIG:-}" ] && [ -r "${KUBECONFIG}" ]; then
-    return 0
+import_image_via_provisioner() {
+  local app="${BASE_APP_NAME:-${APP_NAME:?APP_NAME is required for privileged image import}}" tmp rc=0
+  tmp="$(mktemp)"
+  echo "--- Saving $IMAGE for privileged import ---"
+  if ! "$CONTAINER_RUNTIME" save "$IMAGE" >"$tmp"; then
+    rm -f "$tmp"
+    return 1
   fi
-  if [ -r /etc/rancher/k3s/k3s.yaml ]; then
-    return 0
-  fi
-  return 1
-}
-
-import_image_locally() {
-  echo "--- Importing image directly into local k3s ---"
-  local k3s_ctr=(k3s ctr)
-  if ! command -v k3s >/dev/null 2>&1; then
-    if command -v sudo >/dev/null 2>&1; then
-      k3s_ctr=(sudo -n k3s ctr)
-    else
-      return 1
-    fi
-  fi
-  if "$CONTAINER_RUNTIME" save "$IMAGE" | "${k3s_ctr[@]}" images import -; then
-    echo "Imported: $IMAGE"
-    return 0
-  fi
-  if command -v sudo >/dev/null 2>&1; then
-    if "$CONTAINER_RUNTIME" save "$IMAGE" | sudo -n k3s ctr images import -; then
-      echo "Imported: $IMAGE"
-      return 0
-    fi
-  fi
-  return 1
+  push_provision_upload "$app" /v1/images/import "$tmp" || rc=$?
+  rm -f "$tmp"
+  return "$rc"
 }
 
 import_image_after_push_failure() {
-  echo "Push failed; importing image directly into the cluster..."
-  if [ -n "${VM_HOST:-}" ]; then
-    import_image_to_vm
-    return 0
+  echo "Push failed; importing image through the Push provisioner..."
+  if ! import_image_via_provisioner; then
+    echo "ERROR: image push failed and privileged import failed" >&2
+    echo "  Set PUSH_PROVISION_URL and PUSH_PROVISION_TOKEN_<APP>; see docs/guide.md#deploy-credentials-and-provisioning" >&2
+    exit 1
   fi
-  if can_import_image_locally; then
-    import_image_locally
-    return 0
-  fi
-  echo "ERROR: image push failed and no VM host was provided for image import"
-  exit 1
+  echo "Imported: $IMAGE"
 }
 
 build_and_push_image() {

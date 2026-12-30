@@ -173,11 +173,106 @@ envFrom. Pods start once the operators have written the Secrets. Override
 `postgres.instance`, `objectStorage.instance` or `objectStorage.bucket` when
 the cluster names differ. `apps/example-data` reads and writes both.
 
-Deploy target (pick one in the consuming project):
+### Deploy credentials and provisioning
 
-- **Host k3s**: readable kubeconfig on the runner (default on omega)
-- **SSH**: `DEPLOY_HOST` + `DEPLOY_SSH_PRIVATE_KEY` / `DEPLOY_SSH_KEY`
-- **Explicit**: `KUBECONFIG` or `DEPLOY_KUBECONFIG` CI variable
+A deploy, wait or stop-preview job authenticates with a ServiceAccount scoped
+to the app's own namespaces. It never uses the k3s admin kubeconfig, a
+runner's `$HOME/.kube/config`, an in-cluster token or an SSH admin path, and it
+fails before applying anything when its credential is missing.
+
+Namespaces covered:
+
+- production: `<app>` (Role and RoleBinding `<app>-deploy`)
+- previews: `<app>-rev-<slug>` (the same Role and RoleBinding named after the
+  preview namespace)
+- the `garage` Service: read-only (`get`), restricted to the single Service by
+  `resourceNames: ["garage"]`, so the S3 upload can resolve its ClusterIP
+
+The namespaced Role grants get, list, watch, create, update, patch and delete
+on pods, services, secrets, configmaps, persistentvolumeclaims, deployments,
+replicasets, ingresses, Traefik middlewares, S3Buckets and db-operator
+Databases; create on `pods/exec`; read on events and serviceaccounts plus
+get/patch/update on serviceaccounts (the pull-secret annotation); and read on
+`garage` Services. It grants nothing on Namespaces, Roles, RoleBindings, CRDs,
+ClusterIssuers or any cluster-scoped object, and nothing in another app's
+namespace or in `garage` beyond that one Service read. Static app Ingresses and
+redirect Middlewares live in the app namespace; a `garage` ExternalName Service
+in the app namespace points at the Garage website service.
+
+A credential that may create pods could still mount the node's disk and read the
+admin kubeconfig. So every app and preview namespace enforces the Pod Security
+level `baseline`: no host paths, host networking or privileged containers. An app
+with `components.<name>.privileged = true` has to be listed in
+`push.provision.privilegedApps`; its jobs, previews included, can then become root
+on the node.
+
+**Provision a new app (operator, on the cluster host).** `provision-app.sh`
+runs with the admin kubeconfig, creates the namespace, ServiceAccount, Role and
+RoleBindings, and prints the production kubeconfig. An existing namespace that
+Push did not create needs `--adopt` (for example `provision-app --adopt my-app`)
+so a typo cannot bind the app's ServiceAccount into `cert-manager` or another
+system namespace:
+
+```bash
+PUSH_ADMIN_KUBECONFIG=/etc/rancher/k3s/k3s.yaml \
+  ci/provision-app.sh provision-app my-app > my-app.kubeconfig
+```
+
+On the server VM the same helper is installed as `push-provisioner`
+(`server-vm/provisioner.nix`). Then in the consumer GitLab project set:
+
+- `PUSH_DEPLOY_KUBECONFIG_MY_APP` (Protected File; do not mask, GitLab cannot
+  mask multiline values, and an unprotected variable is exposed to merge request
+  pipelines): `my-app.kubeconfig` (`PUSH_DEPLOY_KUBECONFIG` works for a
+  single-app project). Previews only need the provisioning token, so a preview
+  job has no reason to read this variable once it is marked Protected.
+- `PUSH_PROVISION_TOKEN_MY_APP` (masked): the app's provisioning token
+  (`PUSH_PROVISION_TOKEN` for a single-app project)
+
+`<APP>` in either variable name is the app name uppercased with every other
+character replaced by `_` (for example `my-app` becomes `MY_APP`).
+- `PUSH_PROVISION_URL`: the provisioner service URL (for the local VM,
+  `http://127.0.0.1:18787`)
+
+**Preview and privileged operations.** A preview job asks the provisioner to
+ensure `<app>-rev-<slug>` exists with its own RoleBinding and to issue a
+short-lived token for that namespace. `stop_review` asks the provisioner to
+remove the preview namespace and its RBAC after purging buckets. The provisioner
+also imports an image after a registry push failure, pulls the pinned
+`static-nginx` image, and refreshes the VM welcome banner. It accepts only
+requests naming an existing app's previews (`<app>-rev-*`), refuses to delete a
+namespace without the provisioner's `push.slopkit.dev/preview-of=<app>` label,
+and only imports image tars whose repository path is under the app's configured
+`registry` prefix with the app's own repository name (`<registry>/<app>`,
+`<registry>/<app>/<component>`, or the same with `<app>-rev-<slug>`).
+
+The provisioner service (`server-vm/provisioner/provision-server.py`) reads a
+root-only JSON token file (default `/etc/push-provision/tokens.json`). Each
+entry carries the app's token and the registry project prefix whose image
+repositories the app may import:
+
+```json
+{"my-app": {"token": "a-long-random-secret", "registry": "registry.example/slopkit/my-app"}}
+```
+
+`server-vm/provisioner.nix` installs it on the server VM (`push.provision`
+options; the local VM enables it with test tokens). **Operator step on omega:**
+the credential boundary only holds once the runner no longer exposes an admin
+kubeconfig to jobs. Remove the runner-readable copy (`$HOME/.kube/config`), make
+`/etc/rancher/k3s/k3s.yaml` root-only (`--write-kubeconfig-mode 600`), drop the
+`deploy` user's NOPASSWD sudo rules, run the provisioner service as root on
+127.0.0.1:7878 with the tokens file and `PUSH_API_SERVER=https://127.0.0.1:6443`,
+and set Traefik `providers.kubernetesIngress.allowExternalNameServices: true`.
+Check from a consumer MR job that `kubectl --kubeconfig=$HOME/.kube/config get
+ns` fails. Without this step a consumer job that ignores Push scripts can still
+read the admin kubeconfig.
+
+Missing credential behaviour: with no `PUSH_DEPLOY_KUBECONFIG(_<APP>)` (or, for
+previews, no provisioning token/URL) the job exits non-zero and names the
+missing variable and this section before any cluster write. A production deploy
+off the default branch is refused before credential resolution by the branch
+guard above. A namespace missing because provisioning has not run fails the
+apply with a message pointing here.
 
 See the [deploy component page](https://gitlab.techtailors.net/explore/catalog/slopkit/push) for all inputs.
 
@@ -230,6 +325,9 @@ DEPLOY_KUBECONFIG = { description = "Kubeconfig for production" }
 The Machine has to offer `nix-build` and `image-build`. When the cluster's API has
 a private address, name it in the Machine's `allow_networks`: Checks do not reach
 inner networks otherwise. Nothing else in the cluster has to be reachable.
+
+A Check cannot reach the provisioner, which listens on the cluster's host. The
+account for previews therefore makes and removes their namespaces itself.
 
 **Apps with secrets of their own.** Name the secrets that the app reads through
 `variables.NAME` in `deploy.nix` in `secrets`, and those of a private image as

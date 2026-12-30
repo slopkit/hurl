@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Unit tests: apply resources in parallel; create a namespace only after apply fails.
+# Unit tests: apply resources in parallel; skip Namespace objects and never
+# create a Namespace (namespaces are provisioned by the privileged path).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -40,12 +41,6 @@ if [ "\$cmd" = apply ]; then
   echo "ok \$kind" >>"$WORKDIR/applied"
   exit 0
 fi
-if [ "\$cmd" = create ] && [ "\${1:-}" = namespace ]; then
-  mkdir -p "$WORKDIR/namespaces"
-  touch "$WORKDIR/namespaces/\$2"
-  echo "created \$2" >>"$WORKDIR/created"
-  exit 0
-fi
 echo "unexpected kubectl \$cmd \$*" >&2
 exit 1
 EOF
@@ -54,7 +49,6 @@ export PATH="$WORKDIR/bin:$PATH"
 : >"$WORKDIR/logs"
 : >"$WORKDIR/applies"
 : >"$WORKDIR/applied"
-: >"$WORKDIR/created"
 
 LIST="$WORKDIR/manifests.json"
 cat >"$LIST" <<'EOF'
@@ -69,7 +63,7 @@ cat >"$LIST" <<'EOF'
     {
       "apiVersion": "networking.k8s.io/v1",
       "kind": "Ingress",
-      "metadata": { "name": "example-static", "namespace": "garage" }
+      "metadata": { "name": "example-static", "namespace": "example-static" }
     },
     {
       "apiVersion": "s3.techtailors.net/v1",
@@ -80,19 +74,41 @@ cat >"$LIST" <<'EOF'
 }
 EOF
 
-touch "$WORKDIR/namespaces/garage"
+touch "$WORKDIR/namespaces/example-static"
 
 apply_k8s_manifests "$LIST" || fail "apply_k8s_manifests should succeed"
 
 if grep -q 'apply Namespace' "$WORKDIR/applies"; then
   fail "Namespace objects should not be applied"
 fi
-if grep -q 'created garage' "$WORKDIR/created"; then
-  fail "existing garage namespace should not be created"
+if grep -qE 'kubectl (create|delete|get) namespace' "$WORKDIR/logs"; then
+  fail "apply must never create, delete or list namespaces: $(cat "$WORKDIR/logs")"
 fi
-grep -q 'created example-static' "$WORKDIR/created" || fail "missing app namespace should be created after apply fails"
 grep -q 'ok Ingress' "$WORKDIR/applied" || fail "Ingress should apply"
-grep -q 'ok S3Bucket' "$WORKDIR/applied" || fail "S3Bucket should apply after namespace create"
+grep -q 'ok S3Bucket' "$WORKDIR/applied" || fail "S3Bucket should apply"
+echo "ok: skip Namespace objects, apply namespaced resources, never touch namespaces"
 
-echo "ok: skip Namespace objects, create ns only after apply NotFound, re-apply"
+MISSING="$WORKDIR/missing.json"
+cat >"$MISSING" <<'EOF'
+{
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "s3.techtailors.net/v1",
+      "kind": "S3Bucket",
+      "metadata": { "name": "new-app", "namespace": "new-app" }
+    }
+  ]
+}
+EOF
+if apply_k8s_manifests "$MISSING" 2>"$WORKDIR/err"; then
+  fail "missing namespace should fail the apply"
+fi
+grep -q 'namespace new-app is not provisioned' "$WORKDIR/err" \
+  || fail "missing namespace error should name provisioning: $(cat "$WORKDIR/err")"
+if grep -q 'kubectl create' "$WORKDIR/logs"; then
+  fail "missing namespace must not be created by the deploy credential"
+fi
+echo "ok: missing namespace fails with a provisioning message"
+
 echo "All apply-manifests tests passed."

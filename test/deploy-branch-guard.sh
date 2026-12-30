@@ -20,7 +20,7 @@ cat >"$WORKDIR/bin/nix" <<EOF
 #!/usr/bin/env bash
 echo "nix \$*" >>"$WORKDIR/logs/nix"
 if [ "\$1" = eval ]; then
-  printf '%s\n' '{"name":"static","type":"static","components":{},"dockerfile":"Dockerfile","staticPaths":["index.html"],"staticRoot":"","buildCommand":"","buildPackages":["bun"],"env":{}}'
+  printf '%s\n' '{"name":"static","type":"static","components":{},"dockerfile":"Dockerfile","staticPaths":[],"staticRoot":"","buildCommand":"","buildPackages":["bun"],"env":{},"corsEnable":false,"staticUpload":false}'
   exit 0
 fi
 if [ "\$1" = build ]; then
@@ -31,7 +31,7 @@ if [ "\$1" = build ]; then
     prev="\$arg"
   done
   [ -n "\$out" ] || exit 1
-  printf '[]' >"\$out"
+  printf '{"kind":"List","items":[{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"probe","namespace":"static"}}]}' >"\$out"
 fi
 exit 0
 EOF
@@ -43,9 +43,26 @@ echo "$tool \$*" >>"$WORKDIR/logs/$tool"
 exit 0
 EOF
 done
+cat >"$WORKDIR/bin/curl" <<EOF
+#!/usr/bin/env bash
+echo "curl \$*" >>"$WORKDIR/logs/curl"
+out=""
+write_code=0
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    -o) out="\$2"; shift 2 ;;
+    -w) write_code=1; shift 2 ;;
+    *) shift ;;
+  esac
+done
+printf '%s' '{"kubeconfig":"apiVersion: v1\\nkind: Config\\n"}' >"\$out"
+[ "\$write_code" = 1 ] && printf '200'
+exit 0
+EOF
 chmod +x "$WORKDIR/bin/"*
+printf 'apiVersion: v1\nkind: Config\n' >"$WORKDIR/scoped.kubeconfig"
 
-LOG_FILES=("$WORKDIR/logs/nix" "$WORKDIR/logs/podman" "$WORKDIR/logs/kubectl" "$WORKDIR/logs/ssh")
+LOG_FILES=("$WORKDIR/logs/nix" "$WORKDIR/logs/podman" "$WORKDIR/logs/kubectl" "$WORKDIR/logs/ssh" "$WORKDIR/logs/curl")
 
 reset_logs() {
   local f
@@ -79,7 +96,9 @@ run_deploy() {
     -u PUSH_PREVIEW -u PUSH_ALLOW_NON_DEFAULT_BRANCH \
     -u KUBECONFIG -u VM_HOST -u DEPLOY_HOST -u PUSH_CLONE_DIR \
     -u CI_REGISTRY -u CI_REGISTRY_PASSWORD -u CI_REGISTRY_USER \
-    PATH="$WORKDIR/bin:$PATH" PUSH_FLAKE="$ROOT" \
+    -u PUSH_DEPLOY_KUBECONFIG -u PUSH_DEPLOY_KUBECONFIG_STATIC \
+    -u PUSH_PROVISION_URL -u PUSH_PROVISION_TOKEN -u PUSH_PROVISION_TOKEN_STATIC \
+    PATH="$WORKDIR/bin:$PATH" PUSH_FLAKE="$ROOT" CI_PROJECT_DIR="$WORKDIR" \
     "$@" bash "$ROOT/ci/deploy.sh" test/fixtures/static-deploy.nix \
     >"$WORKDIR/out" 2>"$WORKDIR/err"
   status=$?
@@ -133,7 +152,8 @@ echo "ok: unset CI_DEFAULT_BRANCH is refused and named"
 
 # Preview keeps working on a feature branch.
 expect_success "preview deploy on feature branch" \
-  PUSH_PREVIEW=1 CI_COMMIT_BRANCH=feature-x CI_DEFAULT_BRANCH=main CI_COMMIT_REF_SLUG=feature-x
+  PUSH_PREVIEW=1 CI_COMMIT_BRANCH=feature-x CI_DEFAULT_BRANCH=main CI_COMMIT_REF_SLUG=feature-x \
+  PUSH_PROVISION_URL=http://provisioner.test PUSH_PROVISION_TOKEN=token-123456789
 grep -Fq "preview app: static-rev-feature-x" "$WORKDIR/out" \
   || fail "preview deploy should use the preview app name"
 assert_has_tool_call "preview deploy" nix "nix eval"
@@ -141,12 +161,14 @@ echo "ok: preview deploy is allowed off the default branch"
 
 # A review/* environment counts as preview even without PUSH_PREVIEW.
 expect_success "review environment preview deploy on feature branch" \
-  CI_ENVIRONMENT_NAME=review/feature CI_COMMIT_BRANCH=feature-x CI_DEFAULT_BRANCH=main
+  CI_ENVIRONMENT_NAME=review/feature CI_COMMIT_BRANCH=feature-x CI_DEFAULT_BRANCH=main \
+  PUSH_PROVISION_URL=http://provisioner.test PUSH_PROVISION_TOKEN=token-123456789
 assert_has_tool_call "review environment preview deploy" nix "nix eval"
 echo "ok: review/* environment preview is allowed off the default branch"
 
 # Default branch deploys as before.
-expect_success "default branch deploy" CI_COMMIT_BRANCH=main CI_DEFAULT_BRANCH=main
+expect_success "default branch deploy" \
+  CI_COMMIT_BRANCH=main CI_DEFAULT_BRANCH=main PUSH_DEPLOY_KUBECONFIG="$WORKDIR/scoped.kubeconfig"
 grep -Fq "=== Deploying static (static) ===" "$WORKDIR/out" \
   || fail "default branch deploy should deploy the app"
 assert_has_tool_call "default branch deploy" nix "nix eval"
@@ -154,7 +176,8 @@ echo "ok: default branch deploy runs"
 
 # Documented local opt-in allows a feature checkout.
 expect_success "opt-in local deploy" \
-  PUSH_ALLOW_NON_DEFAULT_BRANCH=1 CI_COMMIT_BRANCH=feature-x CI_DEFAULT_BRANCH=main
+  PUSH_ALLOW_NON_DEFAULT_BRANCH=1 CI_COMMIT_BRANCH=feature-x CI_DEFAULT_BRANCH=main \
+  PUSH_DEPLOY_KUBECONFIG="$WORKDIR/scoped.kubeconfig"
 grep -Fq "=== Deploying static (static) ===" "$WORKDIR/out" \
   || fail "opt-in deploy should deploy the app"
 assert_has_tool_call "opt-in local deploy" nix "nix eval"

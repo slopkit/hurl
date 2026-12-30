@@ -122,6 +122,7 @@ if [ "$PUSH_E2E_ZELLIJ" != "1" ]; then
 fi
 
 wait_for_ssh deploy
+wait_for_provisioner
 wait_for_k3s
 wait_for_garage
 
@@ -138,7 +139,16 @@ while IFS= read -r -u 3 deploy_nix; do
   if [ "$SKIP_VERIFY" != "1" ]; then
     verify_deployment
   fi
+
+  if [ "${RUN_PREVIEW_E2E:-1}" = "1" ] && \
+     { [ "$APP_NAME" = "example" ] || [ "$APP_NAME" = "example-static" ]; }; then
+    bash "$TEST_DIR/run-preview-job.sh"
+  fi
 done 3< <(e2e_deploy_apps)
+
+if [ -r "${STATE_DIR}/kubeconfig-example" ]; then
+  bash "$TEST_DIR/boundary-checks.sh"
+fi
 
 log "E2E test passed"
 

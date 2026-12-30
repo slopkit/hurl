@@ -36,7 +36,6 @@ ensure_registry_pull_secret() {
 
   echo ""
   echo "--- Ensuring registry pull secret in namespace $APP_NAME ---"
-  kubectl create namespace "$APP_NAME" --dry-run=client -o yaml | kubectl apply -f -
   kubectl create secret docker-registry gitlab-registry \
     --docker-server="$REGISTRY_PULL_SERVER" \
     --docker-username="$REGISTRY_PULL_USER" \

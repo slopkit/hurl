@@ -5,6 +5,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/push-clone.sh
 . "$SCRIPT_DIR/lib/push-clone.sh"
+# shellcheck source=lib/provision-client.sh
+. "$SCRIPT_DIR/lib/provision-client.sh"
+# shellcheck source=lib/deploy-credentials.sh
+. "$SCRIPT_DIR/lib/deploy-credentials.sh"
 # shellcheck source=ensure-registry-pull-secret.sh
 . "$SCRIPT_DIR/ensure-registry-pull-secret.sh"
 
@@ -24,6 +28,7 @@ load_wait_app() {
   }
 
   APP_NAME="$(jq -r '.name' <<<"$app_json")"
+  BASE_APP_NAME="$APP_NAME"
   APP_TYPE="$(jq -r '.type' <<<"$app_json")"
   COMPONENTS_JSON="$(jq -c '.components' <<<"$app_json")"
 
@@ -47,41 +52,13 @@ load_wait_app() {
       if [ "$APP_TYPE" = "static" ]; then
         preview_limit="$(push_preview_name_limit "${PUSH_PREVIEW_ROOT_DOMAIN:-${PUSH_ROOT_DOMAIN:-}}")"
       fi
-      APP_NAME="$(push_preview_app_name "$APP_NAME" "$(ci_preview_slug)" "$preview_limit")"
+      APP_NAME="$(push_preview_app_name "$APP_NAME" "$(ci_preview_slug)" "$preview_limit")" || return 1
     fi
   fi
 }
 
 rollout_timeout() {
   printf '%s' "${PUSH_ROLLOUT_TIMEOUT:-180s}"
-}
-
-ssh_common_opts() {
-  local opts=(-p "${DEPLOY_SSH_PORT:-22}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
-  if [ -n "${SSH_KEY:-}" ]; then
-    opts=(-i "$SSH_KEY" "${opts[@]}")
-  fi
-  printf '%s\n' "${opts[@]}"
-}
-
-prepare_wait_kubeconfig() {
-  if [ -n "${KUBECONFIG:-}" ] && [ -r "${KUBECONFIG}" ]; then
-    return 0
-  fi
-  local host="${1:-${VM_HOST:-${DEPLOY_HOST:-}}}"
-  [ -n "$host" ] || return 0
-
-  if [ -z "${DEPLOY_SSH_PORT:-}" ] && [[ "$host" == *"127.0.0.1"* ]]; then
-    DEPLOY_SSH_PORT=2222
-  fi
-
-  local ssh_opts
-  mapfile -t ssh_opts < <(ssh_common_opts)
-  KUBECONFIG="$(mktemp)"
-  ssh "${ssh_opts[@]}" "$host" "cat /etc/rancher/k3s/k3s.yaml" >"$KUBECONFIG"
-  chmod 600 "$KUBECONFIG"
-  sed -i "s#:6443#:${DEPLOY_K8S_PORT:-16443}#" "$KUBECONFIG"
-  export KUBECONFIG
 }
 
 # kubectl reports "exceeded its progress deadline" immediately for a Deployment
@@ -138,10 +115,35 @@ renew_job_token_pull_secret() {
   kubectl delete pod -n "$ns" --wait=false $stuck >/dev/null 2>&1 || true
 }
 
+resolve_wait_credential() {
+  local temp=""
+  if push_is_preview; then
+    temp="$(mktemp "${TMPDIR:-/tmp}/push-kubeconfig.XXXXXX")"
+    if ! push_resolve_deploy_kubeconfig "$APP_NAME" preview "$BASE_APP_NAME" "$temp" >/dev/null; then
+      rm -f "$temp"
+      return 1
+    fi
+    PUSH_TEMP_KUBECONFIG="$temp"
+  else
+    if ! KUBECONFIG="$(push_resolve_deploy_kubeconfig "$APP_NAME" production "$BASE_APP_NAME")"; then
+      return 1
+    fi
+    export KUBECONFIG
+  fi
+  if [ -n "${PUSH_TEMP_KUBECONFIG:-}" ]; then
+    KUBECONFIG="$PUSH_TEMP_KUBECONFIG"
+    export KUBECONFIG
+  fi
+  echo "  credential: scoped kubeconfig for namespace $APP_NAME"
+}
+
 wait_for_rollout() {
   local deploy_nix="${1:-${DEPLOY_NIX:?DEPLOY_NIX is required}}"
   load_wait_app "$deploy_nix" || return 1
+  wait_rollout_loaded
+}
 
+wait_rollout_loaded() {
   local timeout
   timeout="$(rollout_timeout)"
 
@@ -171,7 +173,8 @@ wait_for_rollout() {
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
-  VM_HOST="${2:-${DEPLOY_HOST:-}}"
-  prepare_wait_kubeconfig "$VM_HOST"
-  wait_for_rollout "${1:-${DEPLOY_NIX:-}}"
+  load_wait_app "${1:-${DEPLOY_NIX:?DEPLOY_NIX is required}}" || exit 1
+  resolve_wait_credential || exit 1
+  trap 'if [ -n "${PUSH_TEMP_KUBECONFIG:-}" ]; then rm -f "$PUSH_TEMP_KUBECONFIG"; fi' EXIT
+  wait_rollout_loaded
 fi

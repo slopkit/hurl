@@ -27,12 +27,25 @@ limit="$(push_preview_name_limit "$domain")"
 name="$(push_preview_app_name "example-static" "wito-investigate-ci-failures-stability" "$limit")"
 [ "${#name}" -le "$limit" ] || fail "static preview name ${#name} exceeds the limit $limit"
 [ "$(( ${#name} + 1 + ${#domain} ))" -le 63 ] || fail "static preview bucket ${name}.${domain} exceeds 63 bytes"
-echo "ok: static preview name leaves room for the S3 bucket domain"
+case "$name" in
+  example-static-rev-*) ;;
+  *) fail "static preview name lost its base-rev prefix: $name" ;;
+esac
+echo "ok: static preview name leaves room for the S3 bucket domain and keeps the prefix"
 
-PUSH_PREVIEW= push_is_preview && fail "unset PUSH_PREVIEW should not be preview"
+long_base="$(printf 'a%.0s' {1..50})"
+long_err="$(mktemp)"
+if push_preview_app_name "$long_base" "feature" "$limit" >/dev/null 2>"$long_err"; then
+  fail "an app name too long for <base>-rev-<slug> should be rejected"
+fi
+grep -q 'cannot form a preview name' "$long_err" || fail "long app name error should explain the limit"
+rm -f "$long_err"
+echo "ok: preview names that cannot keep the base-rev prefix are rejected"
+
+PUSH_PREVIEW='' push_is_preview && fail "unset PUSH_PREVIEW should not be preview"
 PUSH_PREVIEW=0 push_is_preview && fail "PUSH_PREVIEW=0 should not be preview"
 PUSH_PREVIEW=1 push_is_preview || fail "PUSH_PREVIEW=1 should be preview"
-CI_ENVIRONMENT_NAME=review/foo PUSH_PREVIEW= push_is_preview || fail "review/* environment should be preview"
+CI_ENVIRONMENT_NAME=review/foo PUSH_PREVIEW='' push_is_preview || fail "review/* environment should be preview"
 echo "ok: preview detection"
 
 WORKDIR="$(mktemp -d)"
@@ -40,6 +53,7 @@ trap 'rm -rf "$WORKDIR"' EXIT
 mkdir -p "$WORKDIR/bin" "$WORKDIR/logs"
 : >"$WORKDIR/logs/kubectl"
 : >"$WORKDIR/logs/rclone"
+: >"$WORKDIR/logs/curl"
 
 cat >"$WORKDIR/bin/kubectl" <<KUBE
 #!/usr/bin/env bash
@@ -67,10 +81,50 @@ cat >"$WORKDIR/bin/rclone" <<RCLONE
 echo "rclone \$*" >>"$WORKDIR/logs/rclone"
 exit 0
 RCLONE
-# The cluster's inside answers.
-printf '#!/bin/sh\nexit 0\n' >"$WORKDIR/bin/curl"
+
+# curl stub for the provisioner API: credential returns a kubeconfig, remove
+# succeeds, missing preview returns 404.
+cat >"$WORKDIR/bin/curl" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$WORKDIR/logs/curl"
+out=""
+url=""
+write_code=0
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    -o) out="\$2"; shift 2 ;;
+    -w) write_code=1; shift 2 ;;
+    -X) shift 2 ;;
+    -H) shift 2 ;;
+    --data) shift 2 ;;
+    *) url="\$1"; shift ;;
+  esac
+done
+if [[ "\$url" == *"/v1/preview/credential" ]]; then
+  if [ "\${MOCK_PREVIEW_MISSING:-}" = 1 ]; then
+    printf '{"error":"preview not found"}' >"\$out"
+    [ "\$write_code" = 1 ] && printf '404'
+    exit 0
+  fi
+  printf '%s' '{"kubeconfig":"apiVersion: v1\nkind: Config\n"}' >"\$out"
+  [ "\$write_code" = 1 ] && printf '200'
+  exit 0
+fi
+if [[ "\$url" == *"/v1/preview/remove" ]]; then
+  printf '{"removed":true}' >"\$out"
+  [ "\$write_code" = 1 ] && printf '200'
+  exit 0
+fi
+printf '{"error":"unexpected"}' >"\$out"
+[ "\$write_code" = 1 ] && printf '404'
+exit 0
+EOF
 chmod +x "$WORKDIR/bin/kubectl" "$WORKDIR/bin/rclone" "$WORKDIR/bin/curl"
 export PATH="$WORKDIR/bin:$PATH"
+export PUSH_PROVISION_URL=http://provisioner.test
+export PUSH_PROVISION_TOKEN_EXAMPLE_STATIC=token-123456789
+export PUSH_PROVISION_TOKEN_EXAMPLE=token-123456789
+export PUSH_PROVISION_TOKEN_EXAMPLE_DATA=token-123456789
 
 if PUSH_PREVIEW=0 PUSH_APP_NAME=example-static PUSH_APP_TYPE=static \
   bash "$ROOT/ci/stop-preview.sh" 2>"$WORKDIR/err"; then
@@ -81,25 +135,40 @@ echo "ok: stop-preview refuses production"
 
 : >"$WORKDIR/logs/kubectl"
 : >"$WORKDIR/logs/rclone"
+: >"$WORKDIR/logs/curl"
 PUSH_PREVIEW=1 PUSH_APP_NAME=example-static-rev-feature PUSH_APP_TYPE=static \
   bash "$ROOT/ci/stop-preview.sh" || fail "preview static stop should succeed"
 grep -q 'purge' "$WORKDIR/logs/rclone" || grep -q 'delete' "$WORKDIR/logs/rclone" \
   || fail "preview static stop should rclone-purge bucket data"
-grep -q 'delete' "$WORKDIR/logs/kubectl" || fail "preview stop should delete cluster objects"
-echo "ok: preview static stop purges S3 then deletes resources"
+grep -q 'delete s3bucket.s3.techtailors.net/example-static-rev-feature' "$WORKDIR/logs/kubectl" \
+  || fail "preview static stop should delete its S3Bucket"
+if grep -q 'delete namespace' "$WORKDIR/logs/kubectl"; then
+  fail "stop-preview must not delete namespaces with the scoped credential"
+fi
+if grep -q ' -n garage' "$WORKDIR/logs/kubectl"; then
+  fail "stop-preview must not touch the garage namespace"
+fi
+grep -q '/v1/preview/remove' "$WORKDIR/logs/curl" || fail "stop-preview should ask the provisioner to remove the preview"
+grep -Eq '"preview":[[:space:]]*"example-static-rev-feature"' "$WORKDIR/logs/curl" || fail "remove request should name the preview"
+echo "ok: preview static stop purges S3, deletes its S3Bucket and asks the provisioner to remove the namespace"
 
 : >"$WORKDIR/logs/kubectl"
 : >"$WORKDIR/logs/rclone"
+: >"$WORKDIR/logs/curl"
 PUSH_PREVIEW=1 PUSH_APP_NAME=example-rev-feature PUSH_APP_TYPE=dockerfile \
   bash "$ROOT/ci/stop-preview.sh" || fail "preview dockerfile stop should succeed"
 if [ -s "$WORKDIR/logs/rclone" ]; then
   fail "preview dockerfile stop should not touch S3"
 fi
-grep -q 'delete' "$WORKDIR/logs/kubectl" || fail "preview dockerfile stop should delete namespace"
-echo "ok: preview dockerfile stop skips S3"
+if grep -q 'delete namespace' "$WORKDIR/logs/kubectl"; then
+  fail "stop-preview must not delete namespaces with the scoped credential"
+fi
+grep -q '/v1/preview/remove' "$WORKDIR/logs/curl" || fail "stop-preview should ask the provisioner to remove the preview"
+echo "ok: preview dockerfile stop skips S3 and asks the provisioner to remove"
 
 : >"$WORKDIR/logs/kubectl"
 : >"$WORKDIR/logs/rclone"
+: >"$WORKDIR/logs/curl"
 MOCK_OBJECT_STORAGE=1 PUSH_PREVIEW=1 PUSH_APP_NAME=example-data-rev-feature PUSH_APP_TYPE=dockerfile \
   bash "$ROOT/ci/stop-preview.sh" || fail "preview objectStorage stop should succeed"
 grep -q 'get secret example-data-rev-feature-objects' "$WORKDIR/logs/kubectl" \
@@ -107,12 +176,24 @@ grep -q 'get secret example-data-rev-feature-objects' "$WORKDIR/logs/kubectl" \
 grep -q 'delete dst:objects-bucket' "$WORKDIR/logs/rclone" || fail "preview objectStorage stop should purge the S3_BUCKET bucket"
 echo "ok: preview dockerfile stop purges the objectStorage bucket"
 
+# A preview that never deployed (or a mismatched name) is a warning, not a failure.
+: >"$WORKDIR/logs/kubectl"
+: >"$WORKDIR/logs/curl"
+MOCK_PREVIEW_MISSING=1 PUSH_PREVIEW=1 PUSH_APP_NAME=example-rev-absent PUSH_APP_TYPE=dockerfile \
+  bash "$ROOT/ci/stop-preview.sh" 2>"$WORKDIR/err" || fail "missing preview should exit 0"
+grep -qi 'does not exist' "$WORKDIR/err" || fail "missing preview should warn"
+if grep -q '/v1/preview/remove' "$WORKDIR/logs/curl"; then
+  fail "missing preview should not ask for removal"
+fi
+echo "ok: stop-preview on a missing preview warns and exits"
+
 # GitLab stop jobs get no dotenv from the review job: derive the name.
 : >"$WORKDIR/logs/kubectl"
-(cd "$ROOT" && PUSH_PREVIEW=1 PUSH_APP_NAME= PUSH_APP_TYPE= CI_COMMIT_REF_SLUG=feature \
+: >"$WORKDIR/logs/curl"
+(cd "$ROOT" && PUSH_PREVIEW=1 PUSH_APP_NAME='' PUSH_APP_TYPE='' CI_COMMIT_REF_SLUG=feature \
   DEPLOY_NIX=apps/example-data/deploy.nix bash "$ROOT/ci/stop-preview.sh") \
   || fail "stop without PUSH_APP_NAME should derive it from DEPLOY_NIX"
-grep -q 'delete namespace example-data-rev-feature' "$WORKDIR/logs/kubectl" \
+grep -Eq '"preview":[[:space:]]*"example-data-rev-feature"' "$WORKDIR/logs/curl" \
   || fail "derived preview name should match deploy.sh's"
 echo "ok: stop-preview derives the preview name without the dotenv"
 

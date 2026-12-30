@@ -141,6 +141,39 @@ if ! run_wait "$ROOT/apps/example/deploy.nix"; then
 fi
 echo "ok: stale progress deadline with an Available deployment passes"
 
+# The CI entry point resolves a scoped credential and never reads an admin
+# kubeconfig from the user's home or ambient KUBECONFIG.
+mkdir -p "$WORKDIR/home/.kube"
+printf 'clusters: [{cluster: {server: https://admin.example}}]\n' >"$WORKDIR/home/.kube/config"
+printf 'apiVersion: v1\nkind: Config\n' >"$WORKDIR/scoped.kubeconfig"
+cat >"$WORKDIR/bin/kubectl" <<EOF
+#!/usr/bin/env bash
+echo "kubectl \$*" >>"$WORKDIR/logs"
+exit 0
+EOF
+chmod +x "$WORKDIR/bin/kubectl"
+: >"$WORKDIR/logs"
+if env -u PUSH_DEPLOY_KUBECONFIG -u PUSH_DEPLOY_KUBECONFIG_EXAMPLE \
+  NIX_CONFIG='experimental-features = nix-command flakes' \
+  HOME="$WORKDIR/home" KUBECONFIG="$WORKDIR/home/.kube/config" PUSH_FLAKE="$ROOT" \
+  bash "$ROOT/ci/wait-rollout.sh" "$ROOT/apps/example/deploy.nix" >/dev/null 2>"$WORKDIR/err"; then
+  fail "wait entry point must fail without a scoped credential"
+fi
+grep -q 'PUSH_DEPLOY_KUBECONFIG_EXAMPLE' "$WORKDIR/err" \
+  || fail "wait failure should name the missing credential: $(cat "$WORKDIR/err")"
+if [ -s "$WORKDIR/logs" ]; then
+  fail "wait must not call kubectl without a scoped credential"
+fi
+: >"$WORKDIR/logs"
+env -u KUBECONFIG PUSH_DEPLOY_KUBECONFIG="$WORKDIR/scoped.kubeconfig" \
+  NIX_CONFIG='experimental-features = nix-command flakes' \
+  HOME="$WORKDIR/home" PUSH_FLAKE="$ROOT" \
+  bash "$ROOT/ci/wait-rollout.sh" "$ROOT/apps/example/deploy.nix" >/dev/null \
+  || fail "wait entry point should use the scoped credential"
+grep -q 'rollout status deployment/example -n example' "$WORKDIR/logs" \
+  || fail "wait entry point should run kubectl with the scoped credential"
+echo "ok: wait entry point requires and uses the scoped credential"
+
 cat >"$WORKDIR/bin/kubectl" <<EOF
 #!/usr/bin/env bash
 echo "kubectl \$*" >>"$WORKDIR/logs"

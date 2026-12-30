@@ -4,7 +4,7 @@ set -euo pipefail
 # Usage: ./ci/deploy.sh <deploy-nix-path> [vm-host]
 #
 #   <deploy-nix-path>  Path to the deploy.nix file for the app
-#   [vm-host]          SSH target for the k3s VM (user@host)
+#   [vm-host]          Target host marker (e.g. deploy@127.0.0.1 for the local VM)
 #
 # Non-preview deploys run on the default branch only (lib/ci-env.sh knows it from
 # GitLab or Pile). For a local run outside a default-branch pipeline, set
@@ -16,9 +16,9 @@ set -euo pipefail
 #   PUSH_PREVIEW=1     Run as a preview even off the default branch
 #   DOCKER_REGISTRY    Container registry (default: the server's own, else ghcr.io/push)
 #   GIT_COMMIT         Image tag (default: git HEAD or "latest")
-#   SSH_KEY            Path to SSH private key (default: test/state/ssh/id_ed25519 when present)
-#   DEPLOY_SSH_PORT    SSH port (default: 2222 for 127.0.0.1)
-#   KUBECONFIG         Optional local kubeconfig instead of SSH apply
+#   PUSH_DEPLOY_KUBECONFIG(_<APP>)  Scoped app kubeconfig (CI File variable)
+#   PUSH_PROVISION_URL  Privileged provisioner service URL
+#   PUSH_PROVISION_TOKEN(_<APP>)  Per-app provisioning token
 #   CONTAINER_RUNTIME  Container CLI (default: podman)
 #   CONTAINER_PLATFORM OCI platform for builds/pulls (default: linux/amd64)
 #   PUSH_ROOT_DOMAIN  Ingress root domain (default: 127.0.0.1.nip.io for deploy@127.0.0.1)
@@ -36,12 +36,14 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 _DEPLOY_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/push-clone.sh
 . "$_DEPLOY_SCRIPT_DIR/lib/push-clone.sh"
-# shellcheck source=lib/ssh.sh
-. "$_DEPLOY_SCRIPT_DIR/lib/ssh.sh"
 # shellcheck source=preview.sh
 . "$_DEPLOY_SCRIPT_DIR/preview.sh"
 # shellcheck source=registry-login.sh
 . "$_DEPLOY_SCRIPT_DIR/registry-login.sh"
+# shellcheck source=lib/provision-client.sh
+. "$_DEPLOY_SCRIPT_DIR/lib/provision-client.sh"
+# shellcheck source=lib/deploy-credentials.sh
+. "$_DEPLOY_SCRIPT_DIR/lib/deploy-credentials.sh"
 
 # Job YAML rules are a convenience a consumer can override; enforce the branch
 # here, before app evaluation, registry login, build, upload, or any cluster call.
@@ -77,15 +79,6 @@ require_default_branch() {
 
 require_default_branch
 
-DEFAULT_SSH_KEY="$REPO_ROOT/test/state/ssh/id_ed25519"
-if [ -z "${SSH_KEY:-}" ] && [ -f "$DEFAULT_SSH_KEY" ]; then
-  SSH_KEY="$DEFAULT_SSH_KEY"
-fi
-
-if [ -z "${DEPLOY_SSH_PORT:-}" ] && [[ "${VM_HOST:-}" == *"127.0.0.1"* ]]; then
-  DEPLOY_SSH_PORT=2222
-fi
-
 echo "=== Deploying $DEPLOY_NIX ==="
 echo "  app dir:    $APP_DIR"
 echo "  repo root:  $REPO_ROOT"
@@ -110,37 +103,35 @@ deploy_nix_type_is() {
   [ "${APP_TYPE:?}" = "$1" ]
 }
 
-ensure_static_image_on_vm() {
-  if [ -z "$VM_HOST" ] || ! deploy_nix_type_is "static-nginx"; then
+provisioning_app() {
+  # Tokens are issued per app; previews authenticate with the app's token.
+  printf '%s' "${BASE_APP_NAME:-$APP_NAME}"
+}
+
+ensure_static_nginx_image() {
+  if ! deploy_nix_type_is "static-nginx"; then
     return 0
   fi
 
-  local ssh_opts
-  mapfile -t ssh_opts < <(ssh_common_opts)
-
+  local app
+  app="$(provisioning_app)"
   echo ""
   echo "--- Ensuring $STATIC_NGINX_IMAGE ($CONTAINER_PLATFORM) on cluster ---"
-  ssh "${ssh_opts[@]}" "$VM_HOST" "
-    sudo -n k3s ctr images rm docker.io/library/nginx:alpine 2>/dev/null || true
-    sudo -n k3s ctr images rm $STATIC_NGINX_IMAGE 2>/dev/null || true
-    sudo -n k3s ctr images pull --platform $CONTAINER_PLATFORM $STATIC_NGINX_IMAGE
-  "
+  push_provision_json "$app" POST /v1/images/pull \
+    "$(jq -n --arg app "$app" --arg image "$STATIC_NGINX_IMAGE" --arg platform "$CONTAINER_PLATFORM" \
+      '{app: $app, image: $image, platform: $platform}')" >/dev/null
 }
 
 refresh_vm_welcome() {
   [ -n "$VM_HOST" ] || return 0
-  local ssh_opts
-  mapfile -t ssh_opts < <(ssh_common_opts)
-  ssh "${ssh_opts[@]}" "$VM_HOST" "sudo -n systemctl start push-apps-welcome.service" 2>/dev/null || true
-}
-
-print_vm_welcome() {
-  [ -n "$VM_HOST" ] || return 0
-  local ssh_opts
-  mapfile -t ssh_opts < <(ssh_common_opts)
+  local app issue
+  app="$(provisioning_app)"
+  issue="$(push_provision_json "$app" POST /v1/welcome/refresh \
+    "$(jq -n --arg app "$app" '{app: $app}')" | jq -r '.issue // empty' 2>/dev/null || true)"
+  [ -n "$issue" ] || return 0
   echo ""
   echo "--- Deployed app links (VM console banner) ---"
-  ssh "${ssh_opts[@]}" "$VM_HOST" "cat /run/issue 2>/dev/null || cat /etc/issue" 2>/dev/null || true
+  printf '%s\n' "$issue"
 }
 
 echo ""
@@ -150,6 +141,9 @@ BUILD_DIR=$(mktemp -d)
 cleanup() {
   rm -rf "$BUILD_DIR"
   remove_own_registry_config
+  if [ -n "${PUSH_TEMP_KUBECONFIG:-}" ]; then
+    rm -f "$PUSH_TEMP_KUBECONFIG"
+  fi
 }
 trap cleanup EXIT
 
@@ -175,7 +169,12 @@ apply_manifests() {
   push_dir="$(resolve_push_flake_path 2>/dev/null || echo "${PUSH_FLAKE:-${PUSH_CLONE_DIR:-.push}}")"
   # shellcheck source=apply-manifests.sh
   . "${push_dir}/ci/apply-manifests.sh"
-  warn_missing_issuer_zones "$manifest"
+  # The issuer zone warning reads a cluster-scoped ClusterIssuer. With an
+  # app-scoped credential that read is denied, so only run it when this
+  # credential can actually read issuers.
+  if kubectl auth can-i get clusterissuers.cert-manager.io >/dev/null 2>&1; then
+    warn_missing_issuer_zones "$manifest"
+  fi
   apply_k8s_manifests "$manifest"
 }
 
@@ -197,6 +196,7 @@ maybe_login_container_registry() {
 }
 
 validate_deploy_env
+BASE_APP_NAME="$APP_NAME"
 if push_is_preview; then
   export PUSH_PREVIEW=1
   if [ -n "${PUSH_PREVIEW_ROOT_DOMAIN:-}" ]; then
@@ -211,7 +211,20 @@ if push_is_preview; then
   echo "  preview url: $(push_preview_environment_url "$APP_NAME" "$DEPLOY_ROOT_DOMAIN")"
   export APP_NAME
 fi
+export BASE_APP_NAME
+
+# Resolve the scoped credential before anything else can touch the cluster.
+# There is no fallback to a host, user, in-cluster or SSH admin kubeconfig.
+if push_is_preview; then
+  PUSH_TEMP_KUBECONFIG="$(push_resolve_deploy_kubeconfig "$APP_NAME" preview "$BASE_APP_NAME")" || exit 1
+  KUBECONFIG="$PUSH_TEMP_KUBECONFIG"
+else
+  KUBECONFIG="$(push_resolve_deploy_kubeconfig "$APP_NAME" production "$BASE_APP_NAME")" || exit 1
+fi
+export KUBECONFIG
+
 echo "=== Deploying $APP_NAME ($APP_TYPE) ==="
+echo "  credential: scoped kubeconfig for namespace $APP_NAME"
 maybe_login_container_registry
 
 CONTENT_REVISION="$(ci_commit_short)"
@@ -327,46 +340,16 @@ else
   " -o "$BUILD_DIR/result"
 fi
 
-if [ -n "${KUBECONFIG:-}" ]; then
-  echo ""
-  echo "--- Applying manifests with local kubeconfig ---"
-  ensure_registry_pull_secret
-  apply_manifests
-  finish_static_deploy
-  write_preview_dotenv
-  echo ""
-  echo "=== Deployment complete: $APP_NAME ==="
-elif [ -n "$VM_HOST" ]; then
-  ensure_static_image_on_vm
+ensure_static_nginx_image
 
-  echo ""
-  echo "--- Applying manifests to $VM_HOST ---"
+echo ""
+echo "--- Applying manifests with the app-scoped credential ---"
+ensure_registry_pull_secret
+apply_manifests
+finish_static_deploy
+write_preview_dotenv
+refresh_vm_welcome
 
-  mapfile -t SSH_OPTS < <(ssh_common_opts)
-
-  KUBECONFIG="$(mktemp)"
-  ssh "${SSH_OPTS[@]}" "$VM_HOST" "cat /etc/rancher/k3s/k3s.yaml" >"$KUBECONFIG"
-  chmod 600 "$KUBECONFIG"
-  sed -i "s#:6443#:${DEPLOY_K8S_PORT:-16443}#" "$KUBECONFIG"
-  export KUBECONFIG
-
-  apply_manifests
-  if is_static_s3_deploy || is_static_nginx_deploy; then
-    finish_static_deploy
-  fi
-
-  write_preview_dotenv
-  refresh_vm_welcome
-  print_vm_welcome
-
-  echo ""
-  echo "=== Deployment complete: $APP_NAME ==="
-  echo "Monitor: ssh ${SSH_OPTS[*]} $VM_HOST 'kubectl get all -n $APP_NAME'"
-else
-  echo ""
-  echo "=== Manifests generated (no deploy target specified) ==="
-  manifest="$(resolve_manifests)" || exit 1
-  echo "Apply manually: kubectl apply -f $manifest"
-  trap remove_own_registry_config EXIT
-  echo "$BUILD_DIR/result"
-fi
+echo ""
+echo "=== Deployment complete: $APP_NAME ==="
+echo "Monitor: kubectl get all -n $APP_NAME"
