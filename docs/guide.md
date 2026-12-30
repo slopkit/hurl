@@ -94,12 +94,23 @@ component loses its Deployment and Service, and an `env` that is no longer
 declared loses its Secret. The log says `pruned <Kind>/<name>` for every
 object.
 
-Safety rules, each with a test in `test/prune-manifests.sh`:
+Safety rules, each with a test in `test/prune-manifests.sh` (the order of the
+steps in `test/deploy-prune.sh`):
 
 - Nothing is deleted before the rollout is ready, or when the manifest is
   empty, is not JSON, or has an object without the label, in another namespace
   or of another app. A rollout that is not ready leaves the log line
   `NOT PRUNING`, and the `wait` job fails as before.
+- Nothing is deleted unless the cluster, read once, is in the state of this
+  deploy: every object of the manifest is there and carries this manifest's
+  `kubenix/hash` label, and every Deployment has finished rolling out (all
+  replicas updated and Available). Otherwise the log says `NOT PRUNING` with
+  the object and the reason, and a later deploy tries again. The hash is what
+  tells a deploy that a newer one has applied over it while it waited for its
+  rollout: the older job would otherwise delete what the newer one added. A
+  rolling update that never finished is the other case: the old pods still
+  serve, `wait` accepts the Deployment because it is Available, and those pods
+  still use the Secrets and Services that are about to go.
 - A PersistentVolumeClaim, S3Bucket, Database, ServiceAccount or Namespace is
   never deleted: they hold data or access, and the manifest cannot make them
   again. Delete a volume, bucket or database that left `deploy.nix` by hand.
@@ -108,24 +119,43 @@ Safety rules, each with a test in `test/prune-manifests.sh`:
   registry pull secret and the credential's token Secret carry no label, a
   Secret that cert-manager or an operator writes has no such annotation or
   has an owner, and a Secret made by hand has no label: none of them is touched.
-- A prune that fails does not fail the deploy, whose rollout is good. The log
-  has `PRUNE FAILED` and the errors; the next deploy tries again.
-- The CI/CD variable `PUSH_PRUNE` switches it: `off` removes nothing (a project
-  or a group can set it), `dry-run` makes the log say `would prune <Kind>/<name>`
-  and delete nothing.
+- An Ingress whose host moved to another Ingress of `deploy.nix` that names a
+  different TLS Secret, such as a new `app.domain` that keeps the old one as an
+  `extraDomains` entry, stays until that Secret holds a certificate: the log
+  says `kept Ingress/<name>`, and the next deploy deletes it. The old Ingress is
+  the one that has a valid certificate until cert-manager has issued the new one.
+- A prune that fails does not make the deploy red, whose rollout is good. The
+  log has `PRUNE FAILED` and the errors, the rest of the deploy finishes, and
+  then `deploy.sh` ends with exit code 75. The component lists that code under
+  `allow_failure: exit_codes`, so the GitLab job is orange, `wait` and the
+  stages after it run, and the pipeline passes with a warning. In Pile
+  (`ci/run-pile.sh`) the Check runs the wait and ends with 75, which is red
+  there. A path that is still public because a prune failed has to be seen, so
+  look at an orange `deploy` job; the next deploy tries again.
+- The CI/CD variable `PUSH_PRUNE` switches it, whatever its case: `off` (or
+  `0`, `false`, `no`) removes nothing (a project or a group can set it),
+  `dry-run` makes the log say `would prune <Kind>/<name>` and delete nothing,
+  and unset, `on` (or `1`, `true`, `yes`) deletes. Any other value is a typo: it
+  deletes nothing and fails the prune loudly.
 
 Objects applied before the label existed have none and stay. After the prune the
 log lists them under `Leftovers`, with the kind and name of each that a Push
 deploy made and `deploy.nix` no longer names. A deploy never deletes them: check
 each and delete it by hand, for example
-`kubectl delete ingress <name> -n <app>` with the app's credential.
+`kubectl delete ingress <name> -n <app>` with the app's credential. If the
+list cannot be read, the log says so instead of listing nothing.
 
-Two things the label cannot tell apart, so keep them apart: one `app.name` in
-one `deploy.nix` (two files that name the same app share a namespace, and each
-deploy deletes what the other declared), and one deploy of an app at a time (a
-deploy that finishes its rollout after a newer deploy has added an object
-deletes it; the newer deploy's next run puts it back). Give such deploy jobs a
-`resource_group`.
+Limits of the label:
+
+- One `app.name` in one `deploy.nix`: two files that name the same app share a
+  namespace, and each deploy deletes what the other declared.
+- A changed `app.name` is a new namespace. The deploy neither deletes nor lists
+  what is in the old one, public paths included: remove the old namespace by
+  hand.
+- Two deploys of one app at the same time: the one that finishes its rollout
+  second finds the other's hash and deletes nothing. A gap of a moment remains
+  between its read of the cluster and its delete, so give deploy jobs that can
+  overlap a `resource_group`.
 
 ### Built static sites
 
