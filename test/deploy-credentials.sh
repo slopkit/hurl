@@ -117,7 +117,7 @@ own_preview push_fetch_preview_kubeconfig example example-rev-x credential "$WOR
 [ "$rc" = 3 ] || fail "a missing preview should give 3, got $rc"
 own_preview push_resolve_deploy_kubeconfig example-rev-x preview example "$WORKDIR/own.yaml" >/dev/null
 grep -q 'create namespace example-rev-x' "$WORKDIR/kubectl.log" || fail "the preview's namespace should be created"
-cmp -s "$WORKDIR/scoped.yaml" "$WORKDIR/own.yaml" || fail "the preview should use the project's account"
+[ "$(cat "$WORKDIR/scoped.yaml")" = "$(cat "$WORKDIR/own.yaml")" ] || fail "the preview should use the project's account"
 own_preview push_remove_preview example example-rev-x
 grep -q 'delete namespace example-rev-x' "$WORKDIR/kubectl.log" || fail "the preview's namespace should be removed"
 [ ! -s "$WORKDIR/curl.log" ] || fail "no provisioner should be asked"
