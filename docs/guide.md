@@ -323,11 +323,29 @@ DEPLOY_KUBECONFIG = { description = "Kubeconfig for production" }
 ```
 
 The Machine has to offer `nix-build` and `image-build`. When the cluster's API has
-a private address, name it in the Machine's `allow_networks`: Checks do not reach
-inner networks otherwise. Nothing else in the cluster has to be reachable.
+a private address, or runs on the Machine itself, name it with its port in the
+Machine's `allow_addresses`: Checks do not reach it otherwise. Nothing else in the
+cluster has to be reachable.
 
-A Check cannot reach the provisioner, which listens on the cluster's host. The
-account for previews therefore makes and removes their namespaces itself.
+**Previews without an account of their own.** The account in `default` has to make
+and remove namespaces, which few accounts may do for one app only. The
+[provisioner](#deploy-credentials-and-provisioning) does it instead, and gives the
+Check a key for the one preview, where a Machine can reach it:
+
+```toml
+[use.push]
+from = "push"
+version = "1.3.0"
+file = "preview"
+with = { root_domain = "example.com", kubeconfig = "", provision_url = "http://10.254.0.1:7878", features = ["push"], secrets = ["PUSH_PROVISION_TOKEN"] }
+```
+
+`PUSH_PROVISION_TOKEN` is the app's token, in the profile `default`. The provisioner
+listens on the cluster's host, on 127.0.0.1, which no Check reaches. The Machine has
+to be that host. Give it a second address that only the host itself has, forward it to
+the provisioner, name it in the Machine's `allow_addresses`, and give the Machine a
+word in `features` that the Check asks for. `push.provision.apiServer` has to be an
+address that Checks reach, too: it goes into the keys.
 
 **Apps with secrets of their own.** Name the secrets that the app reads through
 `variables.NAME` in `deploy.nix` in `secrets`, and those of a private image as

@@ -139,6 +139,20 @@ assert_eq "run-pile.sh deploy" "$(run_pile deploy)" \
   $'run-deploy apiVersion: v1 key /pile/in/bin/pile-buildah plain\nrun-wait apiVersion: v1 key /pile/in/bin/pile-buildah plain'
 assert_eq "short image names are Docker Hub's" "$(cat "$WORKDIR/home/.config/containers/registries.conf")" 'unqualified-search-registries = ["docker.io"]'
 assert_eq "run-pile.sh stop" "$(run_pile stop)" "run-stop-preview apiVersion: v1 key /pile/in/bin/pile-buildah plain"
+
+# The key of a preview: the project's own, or the provisioner's.
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$1 own=${PUSH_PREVIEW_KUBECONFIG:+yes} url=$PUSH_PROVISION_URL token=$PUSH_PROVISION_TOKEN"\n' >"$tree/ci/run-stop-preview.sh"
+own_key() { env HOME="$WORKDIR/home" PATH="$WORKDIR/bin:$PATH" PUSH_PROVISION_URL=http://provisioner PUSH_PROVISION_TOKEN=t "$@" bash "$tree/ci/run-pile.sh" stop; }
+assert_eq "a kubeconfig goes before the provisioner" "$(own_key DEPLOY_KUBECONFIG=key)" " own=yes url=http://provisioner token=t"
+assert_eq "without a kubeconfig the provisioner is asked" "$(own_key DEPLOY_KUBECONFIG=)" " own= url=http://provisioner token=t"
+
+# The shared Check hands on a kubeconfig that is there, and lives without one.
+command_of() { sed -n 's/^\(DEPLOY_KUBECONFIG=.*\) bash .*/\1/p' "$ROOT/.pile/shared/preview.toml" | sort -u | sed "s/{{input.kubeconfig}}/$1/"; }
+assert_eq "preview.toml: run and stop take the same" "$(command_of X | wc -l)" 1
+assert_eq "preview.toml: a kubeconfig" "$(KEY=value bash -euc "$(command_of KEY); echo \"\$DEPLOY_KUBECONFIG\"")" value
+assert_eq "preview.toml: none" "$(bash -euc "$(command_of ""); echo \"[\$DEPLOY_KUBECONFIG]\"")" "[]"
+
 if run_pile destroy 2>/dev/null; then fail "run-pile.sh took an unknown word"; fi
 
 echo "All ci-env tests passed."
