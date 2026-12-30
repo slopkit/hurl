@@ -22,6 +22,7 @@ tests=(
   test/push-clone.sh
   test/nix-ci-conf.sh
   test/build-push-image.sh
+  test/registry-login.sh
 )
 
 failed=0

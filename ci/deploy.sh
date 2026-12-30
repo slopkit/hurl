@@ -40,6 +40,8 @@ _DEPLOY_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_DEPLOY_SCRIPT_DIR/lib/ssh.sh"
 # shellcheck source=preview.sh
 . "$_DEPLOY_SCRIPT_DIR/preview.sh"
+# shellcheck source=registry-login.sh
+. "$_DEPLOY_SCRIPT_DIR/registry-login.sh"
 
 # Job YAML rules are a convenience a consumer can override; enforce the branch
 # here, before app evaluation, registry login, build, upload, or any cluster call.
@@ -147,6 +149,7 @@ echo "--- Generating manifests ---"
 BUILD_DIR=$(mktemp -d)
 cleanup() {
   rm -rf "$BUILD_DIR"
+  remove_own_registry_config
 }
 trap cleanup EXIT
 
@@ -190,15 +193,7 @@ maybe_login_container_registry() {
     echo "Skipping registry login (static S3 deploy)"
     return 0
   fi
-  local login_script="${PUSH_FLAKE}/ci/registry-login.sh"
-  if [ -f "$login_script" ]; then
-    # shellcheck source=registry-login.sh
-    . "$login_script"
-    login_container_registry
-  elif [ -n "$(ci_registry)" ] && [ -n "$(ci_registry_password)" ]; then
-    ci_registry_password | "$CONTAINER_RUNTIME" login \
-      -u "$(ci_registry_user)" --password-stdin "$(ci_registry)"
-  fi
+  login_container_registry
 }
 
 validate_deploy_env
@@ -372,6 +367,6 @@ else
   echo "=== Manifests generated (no deploy target specified) ==="
   manifest="$(resolve_manifests)" || exit 1
   echo "Apply manually: kubectl apply -f $manifest"
-  trap - EXIT
+  trap remove_own_registry_config EXIT
   echo "$BUILD_DIR/result"
 fi
