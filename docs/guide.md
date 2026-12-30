@@ -386,6 +386,17 @@ A Thread's preview is at `https://<app>-rev-<name>.<root_domain>`. The name come
 from the Thread's branch, and the address is shown at the Thread. When the Thread
 settles, the preview is removed as `stop_review` does it on GitLab.
 
+The preview clones Push's repository while it runs. A person who pushes needs
+the right to read it. An agent's token reaches only the repositories of its
+Thread, so Push's repository has to allow it, on its default branch in
+`.pile/settings.toml`. The code of every Thread in `shop` can then read Push's
+repository:
+
+```toml
+[checks]
+threads_read_by = ["shop"]
+```
+
 **Cluster.** Declare `DEPLOY_KUBECONFIG` in `secretspec.toml`: in the profile
 `production` for `deploy`, and in `default` for `preview`. Code of any Thread can
 read what is in `default`, so give previews an account that may do no more than

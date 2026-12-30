@@ -1,0 +1,5 @@
+# How Pile treats this repository. The preview Check of an app clones it, and one that an
+# agent starts may read only what this file allows. The code of every Thread in the
+# repositories named here can read this one.
+[checks]
+threads_read_by = ["solomon"]
