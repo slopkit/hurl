@@ -2,4 +2,4 @@
 # agent starts may read only what this file allows. The code of every Thread in the
 # repositories named here can read this one.
 [checks]
-threads_read_by = ["solomon"]
+threads_read_by = ["pile", "solomon"]
