@@ -47,12 +47,14 @@ case "${1:-}" in
     # PUSH_PRUNE_FAILED_EXIT. GitLab shows that job orange; a step can only be
     # red, so it goes on to the wait and fails after it.
     rc=0
+    PUSH_IS_UP="$(mktemp -u)"
+    export PUSH_IS_UP
     bash "$ci_dir/run-deploy.sh" || rc=$?
     if [ "$rc" -ne 0 ] && [ "$rc" -ne "$PUSH_PRUNE_FAILED_EXIT" ]; then
       exit "$rc"
     fi
     # In the same step, so the environment is up when the app is.
-    bash "$ci_dir/run-wait.sh"
+    [ -e "$PUSH_IS_UP" ] || bash "$ci_dir/run-wait.sh"
     exit "$rc"
     ;;
   sleep) PUSH_PREVIEW_SLEEP=1 exec bash "$ci_dir/run-stop-preview.sh" ;;

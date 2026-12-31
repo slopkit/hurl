@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `components.<name>.previewFiles`: a preview runs an image that exists, and each deploy sends it a folder and starts the app again in the same pod. Nothing is built, pushed or pulled as an image, and a deploy with only new files skips the rest. It works for any language. See [Previews without an image](docs/guide.md#previews-without-an-image).
 - Static apps with a `404.html` show it, with status 404, at every address that does not exist. Before, visitors saw the storage server's own error. The bucket's key gets the right `owner` for this. Sites need no change and get it with their next deploy.
 - `push.provision.newApps`: a server that signs its requests, such as Pile, makes the namespace, the deploy key and the provisioning token of a new app (`POST /v1/apps` at a port of its own). It never touches an app, a namespace or a host that exists. See [New apps from Pile](docs/guide.md#deploy-credentials-and-provisioning).
 - `app.previewData = "copy"` for dockerfile apps: a preview starts with a copy of the live Postgres database and volumes and keeps it until it is removed. `PUSH_FRESH_DATA=1`, or "Fresh copy" in Pile, puts a new copy in its place. The provisioner makes the copies (`POST /v1/preview/data`), and only for apps whose live deploy allows it. On btrfs and XFS they share their blocks with the original.

@@ -306,6 +306,38 @@ Needs the provisioner (`PUSH_PROVISION_URL`). It brings Postgres programs of its
 (`push.provision.postgresqlPackage`, version 18), which must not be older than the
 server. Clones need a server of version 18 or newer; an older one makes full copies.
 
+### Previews without an image
+
+Building an image, pushing it and pulling it again can take longer than the change
+itself. With `previewFiles` a preview gets its files while it runs:
+
+```nix
+components.web = {
+  dockerfile = "Dockerfile"; # production, as before
+  port = 3000;
+  healthPath = "/health";
+  previewFiles = {
+    image = "docker.io/library/node:26"; # any image with `sh` and `tar`
+    from = "dist";                       # a folder, or a .tar, .tar.gz or .tar.zst file
+    run = "exec node server.js";         # starts the app, in that folder
+  };
+};
+```
+
+The first deploy of a preview starts `image`. Each deploy sends it `from` and starts
+`run` again, in the same pod and with the same database and volumes. When only files
+are new, Push skips everything else. Push does not know what the app is written in:
+make `from` before the deploy, in a step or job that keeps what it compiled.
+
+- A version that does not answer at `healthPath` fails the deploy, which then shows
+  what the app said. Push asks with the image's `curl` or `wget`; without them, the
+  readiness probe decides.
+- `env` belongs to the pod. A value that is different for each commit, such as its
+  hash, replaces the pod with each deploy. Put it into a file instead.
+- The app is away while it starts again. The files are not on a volume: a pod that
+  the cluster replaces waits for the next deploy.
+- `user` is the number of the user it runs as. Without it, that is the image's.
+
 ### Deploy credentials and provisioning
 
 A deploy, wait or stop-preview job authenticates with a ServiceAccount scoped

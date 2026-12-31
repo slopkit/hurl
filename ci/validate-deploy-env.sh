@@ -19,6 +19,7 @@ validate_deploy_env() {
   APP_NAME="$(jq -r '.name' <<<"$app_json")"
   APP_TYPE="$(jq -r '.type' <<<"$app_json")"
   COMPONENTS_JSON="$(jq -c '.components' <<<"$app_json")"
+  FILES_SETUP="$(jq -r '.filesSetup // empty' <<<"$app_json")"
   DOCKERFILE="$(jq -r '.dockerfile' <<<"$app_json")"
   STATIC_PATHS_JSON="$(jq -c '.staticPaths' <<<"$app_json")"
   STATIC_ROOT="$(jq -r '.staticRoot' <<<"$app_json")"
@@ -88,6 +89,6 @@ validate_deploy_env() {
     echo "--- Environment: ${count} variable(s) ---"
   fi
 
-  export DEPLOY_NIX_ABS PUSH_FLAKE APP_NAME APP_TYPE COMPONENTS_JSON DOCKERFILE STATIC_PATHS_JSON \
+  export DEPLOY_NIX_ABS PUSH_FLAKE APP_NAME APP_TYPE COMPONENTS_JSON FILES_SETUP DOCKERFILE STATIC_PATHS_JSON \
     STATIC_ROOT STATIC_UPLOAD BUILD_COMMAND BUILD_PACKAGES_JSON
 }

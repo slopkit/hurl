@@ -92,6 +92,42 @@ let
         description = "Kubernetes imagePullPolicy. Use Always with a :latest remote image";
       };
 
+      previewFiles = mkOption {
+        type = types.nullOr (types.submodule {
+          options = {
+            image = mkOption {
+              type = types.str;
+              description = "Image the preview runs in. Any with `sh` and `tar`, such as docker.io/library/node:26";
+            };
+            from = mkOption {
+              type = types.str;
+              description = ''
+                What the preview runs, relative to deploy.nix and made before the
+                deploy: a folder, or a .tar, .tar.gz or .tar.zst file.
+              '';
+            };
+            run = mkOption {
+              type = types.str;
+              example = "exec node server.js";
+              description = "Shell command that starts the app, in the folder with these files";
+            };
+            user = mkOption {
+              type = types.nullOr types.ints.unsigned;
+              default = null;
+              description = "Number of the user it runs as. Null takes the image's";
+            };
+          };
+        });
+        default = null;
+        description = ''
+          Previews build no image for this component. The first deploy starts
+          `image`, and each deploy sends it the files `from` and runs `run`
+          there. While nothing else in deploy.nix changes, the pod stays and only
+          the command starts again. The files are not on a volume, so a pod that
+          is replaced waits for the next deploy. Production does not read this.
+        '';
+      };
+
       port = mkOption {
         type = types.port;
         default = 80;
