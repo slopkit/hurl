@@ -490,7 +490,8 @@ threads_read_by = ["shop"]
 ```
 
 **Static apps.** A Check has no way into the cluster's network, so it uploads to
-`https://s3.<domain>`. Without storage at that address the files go through a pod
+`https://s3.<domain>`. When that does not answer, as from a Machine on the cluster's own
+server that may not reach it (`allow_addresses` of the runner), the files go through a pod
 in the app's namespace. That takes longer, does not set `404.html` as the error page, and
 the removal of a preview fails.
 

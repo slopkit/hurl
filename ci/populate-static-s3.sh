@@ -278,7 +278,8 @@ static_s3_upload_via_pod() {
   local loader="${app_name}-s3-loader"
   local relpath src parent
 
-  kubectl delete pod "$loader" -n "$namespace" --ignore-not-found=true --wait=false >/dev/null 2>&1 || true
+  # One that a deploy moments ago left behind has to be gone: the name is the same.
+  kubectl delete pod "$loader" -n "$namespace" --ignore-not-found=true --timeout=90s >/dev/null 2>&1 || true
 
   kubectl run "$loader" \
     -n "$namespace" \
