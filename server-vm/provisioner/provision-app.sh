@@ -12,9 +12,11 @@
 #   - copies of an app's live data for its previews (preview-data.py)
 #   - preview removal (remove-preview)
 #   - production credential issuance (provision-app / issue-kubeconfig)
+#   - an app that nobody had to set up by hand (new-app), for new_apps.py
 #   - privileged image import/pull and the VM welcome banner refresh
 #
-# Exit codes: 0 ok, 2 invalid request, 3 not found (or no copies allowed), 1 runtime failure.
+# Exit codes: 0 ok, 2 invalid request, 3 not found (or no copies allowed),
+# 4 the name or a host belongs to somebody else, 1 runtime failure.
 set -euo pipefail
 
 ADMIN_KUBECONFIG="${PUSH_ADMIN_KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
@@ -402,6 +404,69 @@ provision_app() {
   issue_kubeconfig "$app" "${app}-deploy"
 }
 
+# The message is for the person who chose the name.
+taken() {
+  echo "$*" >&2
+  exit 4
+}
+
+# "<namespace> <host>..." for each Ingress of the cluster.
+ingress_hosts() {
+  kubectl get ingress -A -o jsonpath='{range .items[*]}{.metadata.namespace}{range .spec.rules[*]}{" "}{.host}{end}{"\n"}{end}'
+}
+
+# new-app <app> <repository id> [host...]
+# provision-app for a name and hosts that nobody has. The namespace says for
+# which repository it was made, and only that one gets its key again.
+new_app() {
+  local app="${1:-}" repository="${2:-}" found hosts ns used host
+  validate_dns_label "$app" "app name"
+  [[ "$repository" =~ ^[A-Za-z0-9-]+$ ]] || invalid "invalid repository id"
+  shift 2
+  if is_reserved_name "$app"; then
+    taken "The name '${app}' is reserved."
+  fi
+  validate_app "$app"
+  if [ "$(pod_security_level "$app")" = privileged ]; then
+    taken "The name '${app}' belongs to an app with special rights."
+  fi
+  require_admin_kubeconfig
+
+  found="$(kubectl get namespace "$app" --ignore-not-found \
+    -o jsonpath='{.metadata.name} {.metadata.annotations.push\.slopkit\.dev/repository}')" || die "cannot read the namespaces"
+  if [ -n "$found" ] && [ "${found#* }" != "$repository" ]; then
+    taken "The name '${app}' is in use on the cluster."
+  fi
+
+  hosts="$(ingress_hosts)" || die "cannot read the hosts in use"
+  while read -r ns used; do
+    [ "$ns" != "$app" ] || continue
+    for host in "$@"; do
+      # An Ingress for *.example.com answers for one more label.
+      if [[ " $used " == *" $host "* || " $used " == *" *.${host#*.} "* ]]; then
+        taken "The address '${host}' is in use by '${ns}'."
+      fi
+    done
+  done <<<"$hosts"
+
+  # `create`, not `apply`: it fails when somebody else was faster, and a later
+  # `apply` without the annotation leaves it alone.
+  if [ -z "$found" ]; then
+    kubectl create -f - >&2 <<EOF
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ${app}
+  labels:
+    push.slopkit.dev/managed: "true"
+    push.slopkit.dev/app: ${app}
+  annotations:
+    push.slopkit.dev/repository: "${repository}"
+EOF
+  fi
+  provision_app "$app"
+}
+
 k3s_bin() {
   if [ -n "${PUSH_K3S_BIN:-}" ] && [ -x "${PUSH_K3S_BIN}" ]; then
     printf '%s' "${PUSH_K3S_BIN}"
@@ -457,6 +522,8 @@ usage() {
 Usage: provision-app.sh <command> [args]
   ensure-app [--adopt] <app>
   provision-app [--adopt] <app>   ensure the app and print its production kubeconfig
+  new-app <app> <repository id> [host...]
+                                  provision-app for a name and hosts nobody has
   ensure-preview <app> <preview>
   preview-credential <app> <preview>
   copy-data <app> <preview> [--fresh]
@@ -476,6 +543,7 @@ shift
 case "$command" in
   ensure-app) ensure_app "$@" ;;
   provision-app) provision_app "$@" ;;
+  new-app) new_app "$@" ;;
   ensure-preview) ensure_preview "$@" ;;
   preview-credential) preview_credential "$@" ;;
   copy-data) copy_data "$@" ;;

@@ -18,6 +18,9 @@ Configuration (environment):
   PUSH_PROVISION_HOST         listen address (default 127.0.0.1)
   PUSH_PROVISION_PORT         listen port (default 7878)
   PUSH_PROVISION_MAX_UPLOAD   max image tar bytes (default 4 GiB)
+  PUSH_PROVISION_NEW_APPS     JSON file that opens a second port, where a server
+                              such as Pile makes new apps (new_apps.py). Needs
+                              PyJWT with cryptography. Off without it.
 """
 
 import hmac
@@ -72,6 +75,12 @@ def load_tokens(path):
 
 
 TOKENS = load_tokens(os.environ.get("PUSH_PROVISION_TOKENS_FILE"))
+NEW_APPS = None
+
+
+def identities():
+    """Tokens that count now: those of the file, and of apps made since."""
+    return {**TOKENS, **(NEW_APPS.identities if NEW_APPS else {})}
 
 
 def helper_env():
@@ -170,7 +179,7 @@ class Handler(BaseHTTPRequestHandler):
             self.fail(401, "missing bearer token")
             return None
         token = header[len("Bearer ") :].strip()
-        for expected, identity in TOKENS.items():
+        for expected, identity in identities().items():
             if hmac.compare_digest(token, expected):
                 return identity
         self.fail(401, "invalid provisioning token")
@@ -372,7 +381,21 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, {"issue": out})
 
 
+def serve_new_apps(path):
+    global NEW_APPS
+    import new_apps
+
+    with open(path, encoding="utf-8") as handle:
+        config = json.load(handle)
+    NEW_APPS = new_apps.NewApps(config, {identity["app"] for identity in TOKENS.values()}, run_helper)
+    server = ThreadingHTTPServer((config["host"], config["port"]), new_apps.handler(Handler, NEW_APPS))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    sys.stderr.write(f"new apps on {config['host']}:{config['port']}\n")
+
+
 def main():
+    if os.environ.get("PUSH_PROVISION_NEW_APPS"):
+        serve_new_apps(os.environ["PUSH_PROVISION_NEW_APPS"])
     host = os.environ.get("PUSH_PROVISION_HOST", "127.0.0.1")
     port = int(os.environ.get("PUSH_PROVISION_PORT", "7878"))
     server = ThreadingHTTPServer((host, port), Handler)

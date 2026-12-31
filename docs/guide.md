@@ -400,6 +400,41 @@ Check from a consumer MR job that `kubectl --kubeconfig=$HOME/.kube/config get
 ns` fails. Without this step a consumer job that ignores Push scripts can still
 read the admin kubeconfig.
 
+**New apps from Pile.** With `push.provision.newApps` a server that signs its
+requests makes an app without an operator: Pile does it when a person has said yes
+to a new project. It gets the namespace, the deploy key and the provisioning token
+of an app that nobody has yet, at a port of its own (7879):
+
+```nix
+push.provision.newApps = {
+  enable = true;
+  issuer = "https://code.example.com";   # its keys are at /.well-known/jwks.json
+  organisations."<organisation id>" = "code.example.com/acme";   # where its images are
+  domains = [ "example.com" ];
+};
+```
+
+`POST /v1/apps` needs no body. Everything is in the bearer token, a JWT (ES256) that
+the server signs: `iss`, `aud` = `push-provisioner`, `sub` = `pile:new-app`, `exp`,
+`org`, `repository`, `repository_id`, `app`, and `hosts`, the names the app will
+answer at. The answer is `{"app", "created", "kubeconfig", "token"}`: what
+`provision-app` prints, and what the app's `PUSH_PROVISION_TOKEN` is.
+
+| Answer | Why |
+|---|---|
+| 200 | Made, or made before for the same `repository_id`: the same token and a working key, with `"created": false` |
+| 400 | A name or a host that is not one |
+| 401, 403 | The token is not good, or not for this |
+| 409 | The app or a host belongs to somebody else, or the host is not below `domains`. `error` says which, for a person |
+| 503 | The server's keys cannot be read |
+
+Nothing that exists is taken over: not a namespace, an app of the tokens file, a
+privileged app, or a host in another namespace's Ingress. The namespace carries the
+repository's id (`push.slopkit.dev/repository`). The tokens are in
+`/var/lib/push-provision/apps.json`, for root only, and count at once. When that file
+is lost, the same request makes a new token. To take an app away, delete its namespace
+and its entry there, and restart `push-provisioner`.
+
 Missing credential behaviour: with no `PUSH_DEPLOY_KUBECONFIG(_<APP>)` (or, for
 previews, no provisioning token/URL) the job exits non-zero and names the
 missing variable and this section before any cluster write. A production deploy

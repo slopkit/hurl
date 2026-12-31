@@ -21,6 +21,7 @@ tests=(
   test/credential-boundary.sh
   test/provision-app.sh
   test/provision-server.sh
+  test/new-apps.sh
   test/preview-data.sh
   test/populate-static-s3.sh
   test/static-build.sh

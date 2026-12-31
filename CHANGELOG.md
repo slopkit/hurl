@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `push.provision.newApps`: a server that signs its requests, such as Pile, makes the namespace, the deploy key and the provisioning token of a new app (`POST /v1/apps` at a port of its own). It never touches an app, a namespace or a host that exists. See [New apps from Pile](docs/guide.md#deploy-credentials-and-provisioning).
 - `app.previewData = "copy"` for dockerfile apps: a preview starts with a copy of the live Postgres database and volumes and keeps it until it is removed. `PUSH_FRESH_DATA=1`, or "Fresh copy" in Pile, puts a new copy in its place. The provisioner makes the copies (`POST /v1/preview/data`), and only for apps whose live deploy allows it. On btrfs and XFS they share their blocks with the original.
 - Previews in Pile keep their data while they sleep: the step `preview` puts them to sleep, which stops the processes only.
 - `preview` for Pile takes `provisioner`: it then makes the previews and gives the step a key for one of them, and the project needs no account that may make namespaces.
