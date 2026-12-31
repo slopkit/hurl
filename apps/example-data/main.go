@@ -1,5 +1,6 @@
-// example-data: one request touches Postgres (DATABASE_URL) and the S3 bucket
-// (S3_*) that Push provisions, and reports both.
+// example-data: one request touches Postgres (DATABASE_URL), the volume (/data)
+// and the S3 bucket (S3_*) that Push provisions, and reports them. Previews
+// start with a copy of the first two, so their counts go on from the live ones.
 package main
 
 import (
@@ -29,6 +30,22 @@ func checkPostgres(ctx context.Context) (string, error) {
 	var n int
 	err = conn.QueryRow(ctx, `WITH v AS (INSERT INTO visits DEFAULT VALUES) SELECT count(*) + 1 FROM visits`).Scan(&n)
 	return fmt.Sprintf("visits=%d", n), err
+}
+
+func checkVolume(context.Context) (string, error) {
+	f, err := os.OpenFile("/data/visits", os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	if _, err := f.WriteString("x"); err != nil {
+		return "", err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("visits=%d", info.Size()), nil
 }
 
 func checkS3(ctx context.Context) (string, error) {
@@ -73,7 +90,7 @@ func main() {
 		for _, c := range []struct {
 			name  string
 			check func(context.Context) (string, error)
-		}{{"postgres", checkPostgres}, {"s3", checkS3}} {
+		}{{"postgres", checkPostgres}, {"volume", checkVolume}, {"s3", checkS3}} {
 			detail, err := c.check(ctx)
 			if err != nil {
 				status = http.StatusInternalServerError

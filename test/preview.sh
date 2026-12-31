@@ -63,6 +63,10 @@ if [ "\$1" = get ] && [[ "\$2" == s3bucket.*-objects ]]; then
   [ "\${MOCK_OBJECT_STORAGE:-}" = 1 ]
   exit
 fi
+if [ "\$1" = get ] && [ "\$2" = deployments ]; then
+  echo deployment.apps/web
+  exit 0
+fi
 if [ "\$1" = get ] && [ "\$2" = secret ]; then
   b64() { printf '%s' "\$1" | base64 -w0 2>/dev/null || printf '%s' "\$1" | base64; }
   # app.objectStorage Secrets carry S3_BUCKET only; static ones carry BUCKET.
@@ -182,10 +186,58 @@ echo "ok: preview dockerfile stop purges the objectStorage bucket"
 MOCK_PREVIEW_MISSING=1 PUSH_PREVIEW=1 PUSH_APP_NAME=example-rev-absent PUSH_APP_TYPE=dockerfile \
   bash "$ROOT/ci/stop-preview.sh" 2>"$WORKDIR/err" || fail "missing preview should exit 0"
 grep -qi 'does not exist' "$WORKDIR/err" || fail "missing preview should warn"
-if grep -q '/v1/preview/remove' "$WORKDIR/logs/curl"; then
-  fail "missing preview should not ask for removal"
+grep -q '/v1/preview/remove' "$WORKDIR/logs/curl" \
+  || fail "a missing preview may have left copies of live data, which only the provisioner can remove"
+echo "ok: stop-preview on a missing preview warns and has its leftovers removed"
+
+# Sleep: the processes stop, and everything with data stays.
+: >"$WORKDIR/logs/kubectl"
+: >"$WORKDIR/logs/rclone"
+: >"$WORKDIR/logs/curl"
+MOCK_OBJECT_STORAGE=1 PUSH_PREVIEW_SLEEP=1 PUSH_PREVIEW=1 PUSH_APP_NAME=example-data-rev-feature PUSH_APP_TYPE=dockerfile \
+  bash "$ROOT/ci/stop-preview.sh" || fail "sleep should succeed"
+grep -Fq 'patch deployment.apps/web -n example-data-rev-feature --type=merge -p {"spec":{"replicas":0}}' "$WORKDIR/logs/kubectl" \
+  || fail "sleep should stop every Deployment: $(cat "$WORKDIR/logs/kubectl")"
+if grep -q delete "$WORKDIR/logs/kubectl" || [ -s "$WORKDIR/logs/rclone" ] || grep -q '/v1/preview/remove' "$WORKDIR/logs/curl"; then
+  fail "sleep must delete nothing"
 fi
-echo "ok: stop-preview on a missing preview warns and exits"
+echo "ok: a preview that sleeps keeps its data"
+
+# The copy of live data: asked for once per deploy, and reported to Pile.
+copy_data() {
+  local status="$1" answer="$2"
+  shift 2
+  : >"$WORKDIR/output"
+  (
+    . "$ROOT/ci/lib/provision-client.sh"
+    . "$ROOT/ci/lib/preview-data.sh"
+    curl() {
+      while [ $# -gt 0 ]; do
+        case "$1" in -o) printf '%s' "$answer" >"$2" ;; --data) jq -c . <<<"$2" >"$WORKDIR/asked" ;; esac
+        shift
+      done
+      printf '%s' "$status"
+    }
+    for v in "$@"; do export "${v?}"; done
+    PILE_OUTPUT="$WORKDIR/output" push_copy_preview_data example example-rev-feature
+  ) >"$WORKDIR/out" 2>&1
+}
+copy_data 200 '{"copied_at":"2026-12-30T10:00:00Z","kept":false,"postgres":{"bytes":3145728},"volumes":[{"claim":"web-data","bytes":1048576}]}' || fail "copying failed: $(cat "$WORKDIR/out")"
+[ "$(cat "$WORKDIR/asked")" = '{"app":"example","preview":"example-rev-feature","fresh":false}' ] || fail "asked for: $(cat "$WORKDIR/asked")"
+grep -Fq 'Copied: Postgres 3 MB, web-data 1 MB, as of 2026-12-30T10:00:00Z.' "$WORKDIR/out" || fail "said: $(cat "$WORKDIR/out")"
+[ "$(cat "$WORKDIR/output")" = "data_copied_at=2026-12-30T10:00:00Z" ] || fail "told Pile: $(cat "$WORKDIR/output")"
+for v in PUSH_FRESH_DATA=1 PILE_FRESH_DATA=true; do
+  copy_data 200 '{"copied_at":"2026-12-30T10:00:00Z","kept":false,"postgres":null,"volumes":[]}' "$v" || fail "$v failed"
+  jq -e '.fresh == true' "$WORKDIR/asked" >/dev/null || fail "$v should ask for a fresh copy"
+done
+copy_data 200 '{"copied_at":null,"kept":true}' || fail "keeping its own data failed"
+[ "$(cat "$WORKDIR/output")" = "data_copied_at=never" ] || fail "own data told Pile: $(cat "$WORKDIR/output")"
+copy_data 409 '{"error":"does not allow copies"}' || fail "an app that is not live yet with copies should still get a preview"
+[ ! -s "$WORKDIR/output" ] || fail "no copy, but told Pile: $(cat "$WORKDIR/output")"
+if copy_data 500 '{"error":"disk full"}'; then fail "a failed copy must stop the deploy"; fi
+grep -q 'disk full' "$WORKDIR/out" || fail "a failed copy should say why"
+if copy_data 200 '{}' PUSH_PREVIEW_KUBECONFIG=/dev/null; then fail "without the provisioner there is no copy"; fi
+echo "ok: a deploy asks for the copy and says how old it is"
 
 # GitLab stop jobs get no dotenv from the review job: derive the name.
 : >"$WORKDIR/logs/kubectl"

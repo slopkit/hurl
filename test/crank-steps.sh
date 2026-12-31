@@ -25,7 +25,8 @@ git init -q -b main "$push"
 mkdir "$push/ci"
 # shellcheck disable=SC2016
 printf '%s\n' '#!/bin/sh' 'echo "$1 $DEPLOY_NIX $PUSH_ROOT_DOMAIN [$PUSH_PROVISION_URL] $PUSH_SECRET_FILES $(printf %s "$DEPLOY_KUBECONFIG" | wc -c) $(printf %s "$SESSION_KEY" | wc -c)"' \
-  'echo url=https://shop-rev-fix.example.com >>"$PILE_OUTPUT"' >"$push/ci/run-pile.sh"
+  'echo url=https://shop-rev-fix.example.com >>"$PILE_OUTPUT"' \
+  '[ "$DEPLOY_NIX" = deploy.nix ] || echo data_copied_at=never >>"$PILE_OUTPUT"' >"$push/ci/run-pile.sh"
 git_ -C "$push" add -A
 git_ -C "$push" commit -qm one
 git_ -C "$push" tag v1
@@ -63,9 +64,12 @@ run() {
 }
 assert_eq "deploy" "$(run live live)" $'deploy deploy.nix example.com [] SESSION_KEY 4 1\n"up"'
 assert_eq "preview" "$(run copy copy)" $'deploy try.nix example.com [] SESSION_KEY 5 1\n"https://shop-rev-fix.example.com"'
+assert_eq "when its data was copied" "$(crank status --json | jq -cS '.attempts[-1].out')" '{"dataCopiedAt":"never","url":"https://shop-rev-fix.example.com"}'
 assert_eq "the scripts of the version that was named" "$(run newest copy)" '"no"'
 plan="$(crank show --json)"
-assert_eq "a preview goes with run-pile.sh stop" "$(jq -r '[.. | .actions? // empty | .stop | tostring | contains("run-pile.sh")] | unique | .[]' <<<"$plan")" true
+for what in sleep stop; do
+  assert_eq "a preview has run-pile.sh $what" "$(jq -r --arg what "$what" '[.. | .actions? // empty | .[$what] | tostring | test("run-pile.sh[^a-z]+" + $what)] | unique | .[]' <<<"$plan")" true
+done
 
 # Each version of the package deploys with a commit that exists.
 version="$(sed -n 's/^const VERSION = "\(.*\)";$/\1/p' "$ROOT/crank/mod.ts")"

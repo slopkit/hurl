@@ -9,11 +9,12 @@
 #   - app namespace, ServiceAccount, Role and RoleBinding (ensure-app)
 #   - preview namespace, ServiceAccount, Role and RoleBinding (ensure-preview)
 #   - preview credential issuance (preview-credential)
+#   - copies of an app's live data for its previews (preview-data.py)
 #   - preview removal (remove-preview)
 #   - production credential issuance (provision-app / issue-kubeconfig)
 #   - privileged image import/pull and the VM welcome banner refresh
 #
-# Exit codes: 0 ok, 2 invalid request, 3 not found, 1 runtime failure.
+# Exit codes: 0 ok, 2 invalid request, 3 not found (or no copies allowed), 1 runtime failure.
 set -euo pipefail
 
 ADMIN_KUBECONFIG="${PUSH_ADMIN_KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
@@ -356,12 +357,25 @@ preview_credential() {
   issue_ephemeral_kubeconfig "$preview" "${preview}-deploy"
 }
 
+preview_data() {
+  python3 "${PUSH_PREVIEW_DATA:-$(dirname "${BASH_SOURCE[0]}")/preview-data.py}" "$@"
+}
+
+copy_data() {
+  local app="${1:-}" preview="${2:-}"
+  validate_preview "$app" "$preview"
+  require_admin_kubeconfig
+  preview_data copy "$@"
+}
+
 remove_preview() {
   local app="${1:-}" preview="${2:-}" label
   validate_preview "$app" "$preview"
   require_admin_kubeconfig
   if ! kubectl get namespace "$preview" >/dev/null 2>&1; then
     kubectl delete rolebinding "${preview}-s3-endpoint-reader" -n garage --ignore-not-found=true >&2
+    # A removal that stopped half way leaves these.
+    preview_data release "$app" "$preview" >&2
     echo "Preview ${preview} does not exist; nothing to remove" >&2
     return 0
   fi
@@ -373,6 +387,7 @@ remove_preview() {
   echo "Removing preview ${preview}" >&2
   kubectl delete rolebinding "${preview}-s3-endpoint-reader" -n garage --ignore-not-found=true >&2
   kubectl delete namespace "$preview" --timeout="${PUSH_PREVIEW_DELETE_TIMEOUT:-180s}" >&2
+  preview_data release "$app" "$preview" >&2
   echo "Preview ${preview} removed" >&2
 }
 
@@ -444,6 +459,8 @@ Usage: provision-app.sh <command> [args]
   provision-app [--adopt] <app>   ensure the app and print its production kubeconfig
   ensure-preview <app> <preview>
   preview-credential <app> <preview>
+  copy-data <app> <preview> [--fresh]
+                                  copy the app's live data for the preview, once or anew
   remove-preview <app> <preview>
   issue-kubeconfig <namespace> [service-account]
   image-import                    (tar stream on stdin)
@@ -461,6 +478,7 @@ case "$command" in
   provision-app) provision_app "$@" ;;
   ensure-preview) ensure_preview "$@" ;;
   preview-credential) preview_credential "$@" ;;
+  copy-data) copy_data "$@" ;;
   remove-preview) remove_preview "$@" ;;
   issue-kubeconfig) issue_kubeconfig "$@" ;;
   image-import) image_import ;;

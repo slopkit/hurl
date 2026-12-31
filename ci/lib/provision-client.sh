@@ -80,8 +80,8 @@ push_provision_upload() {
   rm -f "$tmp"
 }
 
-# Where no provisioner can be reached, as in a Check of Pile, the project gives
-# its previews an account that may make and remove their namespaces itself:
+# Where no provisioner can be reached, as in most Checks of Pile, the project
+# gives its previews an account that makes and removes their namespaces itself:
 # PUSH_PREVIEW_KUBECONFIG, set by run-pile.sh only. Same results as below.
 push_own_preview_kubeconfig() {
   local preview="$1" mode="$2" out="$3"

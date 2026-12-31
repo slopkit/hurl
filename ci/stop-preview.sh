@@ -2,6 +2,9 @@
 # Tear down a preview environment. Refuses to run unless this is a preview.
 # For static previews, purge S3 objects before asking the provisioner to remove
 # the preview namespace and its RBAC.
+#
+#   PUSH_PREVIEW_SLEEP=1  Only stop its processes. Its database, volumes and
+#                         buckets stay, and the next deploy starts it again.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
@@ -71,6 +74,10 @@ push_fetch_preview_kubeconfig "$BASE_APP_NAME" "$APP_NAME" credential "$KUBECONF
 if [ "$rc" -eq 3 ]; then
   echo "WARNING: preview namespace $APP_NAME does not exist; nothing to stop under that name." >&2
   echo "  If the preview is deployed, check that CI_COMMIT_REF_SLUG and DEPLOY_NIX match the deploy job." >&2
+  if [ "${PUSH_PREVIEW_SLEEP:-}" != 1 ] && [ -z "${PUSH_PREVIEW_KUBECONFIG:-}" ]; then
+    # A removal that failed after the namespace leaves copies of live data.
+    push_remove_preview "$BASE_APP_NAME" "$APP_NAME"
+  fi
   exit 0
 fi
 if [ "$rc" -ne 0 ]; then
@@ -78,6 +85,17 @@ if [ "$rc" -ne 0 ]; then
 fi
 export KUBECONFIG="$KUBECONFIG_TMP"
 echo "Using scoped credential for preview namespace $APP_NAME"
+
+if [ "${PUSH_PREVIEW_SLEEP:-}" = 1 ]; then
+  # Not `kubectl scale`: the credential may patch a Deployment, but has no right
+  # on its `scale`. The next `kubectl apply` puts the replicas back.
+  while read -r deployment; do
+    [ -n "$deployment" ] || continue
+    kubectl patch "$deployment" -n "$APP_NAME" --type=merge -p '{"spec":{"replicas":0}}'
+  done < <(kubectl get deployments -n "$APP_NAME" -o name)
+  echo "--- Preview $APP_NAME sleeps; its data stays ---"
+  exit 0
+fi
 
 if [ "$APP_TYPE" = "static" ]; then
   # shellcheck source=populate-static-s3.sh

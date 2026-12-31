@@ -21,6 +21,8 @@ set -euo pipefail
 #   PUSH_PROVISION_TOKEN(_<APP>)  Per-app provisioning token
 #   CONTAINER_RUNTIME  Container CLI (default: podman)
 #   CONTAINER_PLATFORM OCI platform for builds/pulls (default: linux/amd64)
+#   PUSH_FRESH_DATA=1  Replace a preview's data with a new copy of the live data
+#                      (app.previewData = "copy")
 #   PUSH_ROOT_DOMAIN  Ingress root domain (default: 127.0.0.1.nip.io for deploy@127.0.0.1)
 #   PUSH_PRUNE         off: do not delete what left deploy.nix; dry-run: only say what would go
 #
@@ -48,6 +50,8 @@ _DEPLOY_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_DEPLOY_SCRIPT_DIR/lib/provision-client.sh"
 # shellcheck source=lib/deploy-credentials.sh
 . "$_DEPLOY_SCRIPT_DIR/lib/deploy-credentials.sh"
+# shellcheck source=lib/preview-data.sh
+. "$_DEPLOY_SCRIPT_DIR/lib/preview-data.sh"
 
 # Job YAML rules are a convenience a consumer can override; enforce the branch
 # here, before app evaluation, registry login, build, upload, or any cluster call.
@@ -354,6 +358,12 @@ else
 fi
 
 ensure_static_nginx_image
+
+# After the build, so an app that is replaced by a fresh copy is away for a short
+# time only.
+if push_is_preview && [ "${PREVIEW_DATA:-empty}" = "copy" ]; then
+  push_copy_preview_data "$BASE_APP_NAME" "$APP_NAME" || exit 1
+fi
 
 echo ""
 echo "--- Applying manifests with the app-scoped credential ---"
