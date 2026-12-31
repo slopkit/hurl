@@ -213,11 +213,15 @@ fi
 if grep -q 'delete namespace' "$WORKDIR/logs/kubectl"; then
   fail "refused remove-preview must not delete anything"
 fi
-cat >"$WORKDIR/preview-data.py" <<PY
-import sys
-open("$WORKDIR/logs/data", "a").write(" ".join(sys.argv[1:]) + "\n")
-print("{}")
-PY
+# Stands in for preview-data.py: the runner of check:unit has no python3.
+cat >"$WORKDIR/bin/python3" <<EOF
+#!/usr/bin/env bash
+[ "\$1" = "$WORKDIR/preview-data.py" ] || exit 9
+shift
+echo "\$*" >>"$WORKDIR/logs/data"
+echo '{}'
+EOF
+chmod +x "$WORKDIR/bin/python3"
 export PUSH_PREVIEW_DATA="$WORKDIR/preview-data.py"
 if run_helper copy-data example other-rev-feature >/dev/null 2>&1; then
   fail "copy-data must refuse a preview of another app"

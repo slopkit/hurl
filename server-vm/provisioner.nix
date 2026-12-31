@@ -25,7 +25,12 @@ let
     export PUSH_ADMIN_KUBECONFIG="''${PUSH_ADMIN_KUBECONFIG:-${cfg.adminKubeconfig}}"
     export PUSH_K3S_BIN="''${PUSH_K3S_BIN:-${cfg.k3sBin}}"
     export PUSH_API_SERVER="''${PUSH_API_SERVER:-${cfg.apiServer}}"
-    export PATH="${lib.makeBinPath [ cfg.postgresqlPackage pkgs.python3 ]}:$PATH"
+    export PATH="${
+      lib.makeBinPath [
+        cfg.postgresqlPackage
+        pkgs.python3
+      ]
+    }:$PATH"
     export PUSH_PRIVILEGED_APPS="''${PUSH_PRIVILEGED_APPS:-${lib.concatStringsSep " " cfg.privilegedApps}}"
     exec ${pkgs.bash}/bin/bash ${helper} "$@"
   '';

@@ -27,6 +27,11 @@ trap 'kill "$TUNNEL" 2>/dev/null || true; rm -f "$OUTPUTS" push-environment.env'
 
 wait_for_provisioner
 provision_e2e_app "$APP"
+# It comes up last on a new VM, and a Database is refused until then.
+for _ in $(seq 1 60); do
+  remote_kubectl "kubectl wait --for=condition=Available deployment --all -n db-operator --timeout=10s" </dev/null >/dev/null 2>&1 && break
+  sleep 5
+done
 
 env_for() {
   env -u APP_NAME -u CI_COMMIT_BRANCH -u CI_DEFAULT_BRANCH \
