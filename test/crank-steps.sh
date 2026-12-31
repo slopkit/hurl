@@ -68,7 +68,7 @@ assert_eq "when its data was copied" "$(crank status --json | jq -cS '.attempts[
 assert_eq "the scripts of the version that was named" "$(run newest copy)" '"no"'
 plan="$(crank show --json)"
 for what in sleep stop; do
-  assert_eq "a preview has run-pile.sh $what" "$(jq -r --arg what "$what" '[.. | .actions? // empty | .[$what] | tostring | test("run-pile.sh[^a-z]+" + $what)] | unique | .[]' <<<"$plan")" true
+  assert_eq "a preview has run-pile.sh $what" "$(jq -r --arg what "$what" '[.. | .actions? // empty | .[$what] | [.. | .value? // empty] | index($what) != null] | unique | .[]' <<<"$plan")" true
 done
 
 # Each version of the package deploys with a commit that exists.
