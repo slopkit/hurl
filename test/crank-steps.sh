@@ -24,7 +24,7 @@ push="$WORKDIR/pile/acme/push.git"
 git init -q -b main "$push"
 mkdir "$push/ci"
 # shellcheck disable=SC2016
-printf '%s\n' '#!/bin/sh' 'echo "$1 $DEPLOY_NIX $PUSH_ROOT_DOMAIN [$PUSH_PROVISION_URL] $PUSH_SECRET_FILES $(printf %s "$DEPLOY_KUBECONFIG" | wc -c) $(printf %s "$SESSION_KEY" | wc -c)"' \
+printf '%s\n' '#!/bin/sh' 'echo "$1 $PILE_ENVIRONMENT $DEPLOY_NIX $PUSH_ROOT_DOMAIN [$PUSH_PROVISION_URL] $PUSH_SECRET_FILES $(printf %s "$DEPLOY_KUBECONFIG" | wc -c) $(printf %s "$SESSION_KEY" | wc -c)"' \
   'echo url=https://shop-rev-fix.example.com >>"$PILE_OUTPUT"' \
   '[ "$DEPLOY_NIX" = deploy.nix ] || echo data_copied_at=never >>"$PILE_OUTPUT"' >"$push/ci/run-pile.sh"
 git_ -C "$push" add -A
@@ -55,15 +55,15 @@ TS
 crank sync
 crank check
 
-export PILE_URL="file://$WORKDIR/pile" PILE_ORG=acme LIVE=four TRY=three SESSION_KEY=k
+export PILE_ENVIRONMENT=preview-thread-fix-0a1b PILE_URL="file://$WORKDIR/pile" PILE_ORG=acme LIVE=four TRY=three SESSION_KEY=k
 # run <workflow> <step>: what run-pile.sh was given, and what the step returns
 run() {
   crank run "w.$1" >"$WORKDIR/said" 2>&1 || true
   crank log "$2" | grep -E '^(deploy|stop) ' || true
   crank status --json | jq -c '.attempts[-1] | if .state == "passed" then .out.url // "up" else .state end'
 }
-assert_eq "deploy" "$(run live live)" $'deploy deploy.nix example.com [] SESSION_KEY 4 1\n"up"'
-assert_eq "preview" "$(run copy copy)" $'deploy try.nix example.com [] SESSION_KEY 5 1\n"https://shop-rev-fix.example.com"'
+assert_eq "deploy" "$(run live live)" $'deploy preview-thread-fix-0a1b deploy.nix example.com [] SESSION_KEY 4 1\n"up"'
+assert_eq "preview" "$(run copy copy)" $'deploy review/thread-fix-0a1b try.nix example.com [] SESSION_KEY 5 1\n"https://shop-rev-fix.example.com"'
 assert_eq "when its data was copied" "$(crank status --json | jq -cS '.attempts[-1].out')" '{"dataCopiedAt":"never","url":"https://shop-rev-fix.example.com"}'
 assert_eq "the scripts of the version that was named" "$(run newest copy)" '"no"'
 plan="$(crank show --json)"

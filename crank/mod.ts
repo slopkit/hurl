@@ -14,12 +14,14 @@ const has = ["nix-build", "image-build"] as const;
 interface Where { readonly domain: string; readonly manifest: string; readonly push: string; readonly provisioner?: string | undefined; readonly files: readonly string[] }
 
 /** Runs Push's own script, the one that GitLab's jobs run too. */
-function script<T extends "any code" | "agreed code">(what: "deploy" | "sleep" | "stop", o: Where, kubeconfig: Secret<T> | undefined): Command<T> {
+function script<T extends "any code" | "agreed code">(what: "deploy" | "sleep" | "stop", o: Where, kubeconfig: Secret<T> | undefined, copy = false): Command<T> {
   const key = kubeconfig ?? "";
   return sh`push="$(mktemp -d)/push"
 git clone --quiet "$PILE_URL/$PILE_ORG/push.git" "$push"
 git -C "$push" -c advice.detachedHead=false checkout --quiet ${o.push}
-export PILE_OUTPUT="\${PILE_OUTPUT:-$(mktemp)}"
+export PILE_OUTPUT="\${PILE_OUTPUT:-$(mktemp)}" name="\${PILE_ENVIRONMENT:-}"
+# Push deploys a branch only as \`review/…\`. Pile puts the name of the step before that of the branch.
+[ -z ${copy ? "yes" : ""} ] || export PILE_ENVIRONMENT="review/\${name#preview-}"
 DEPLOY_NIX=${o.manifest} PUSH_ROOT_DOMAIN=${o.domain} PUSH_PROVISION_URL=${o.provisioner ?? ""} PUSH_SECRET_FILES=${o.files.join(" ")} DEPLOY_KUBECONFIG=${key} bash "$push/ci/run-pile.sh" ${what}
 said() { sed -n "s/^$1=//p" "$PILE_OUTPUT" | tail -n 1; }
 jq -cn --arg url "$(said url)" --arg copied "$(said data_copied_at)" '{url: $url} + if $copied == "" then {} else {dataCopiedAt: $copied} end'` as Command<T>;
@@ -66,7 +68,7 @@ export const preview = (o: {
   readonly has?: readonly string[];
 }): ReturnType<typeof previewed> => {
   const where: Where = { domain: o.domain, manifest: o.manifest ?? "deploy.nix", push: o.push ?? VERSION, provisioner: o.provisioner, files: o.files ?? [] };
-  return previewed(script("deploy", where, o.kubeconfig), {
-    stop: script("stop", where, o.kubeconfig), sleep: script("sleep", where, o.kubeconfig), in: shell, timeout: "1h", machine: { has: [...has, ...(o.has ?? [])] }, reads: ["push"], env: o.env ?? [],
+  return previewed(script("deploy", where, o.kubeconfig, true), {
+    stop: script("stop", where, o.kubeconfig, true), sleep: script("sleep", where, o.kubeconfig, true), in: shell, timeout: "1h", machine: { has: [...has, ...(o.has ?? [])] }, reads: ["push"], env: o.env ?? [],
   });
 };
