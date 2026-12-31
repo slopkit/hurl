@@ -104,7 +104,8 @@ static_s3_runner_endpoint() {
 # Sets STATIC_S3_ENDPOINT for a bucket whose Secret names the address $1. A
 # runner on the node reaches the cluster's inside; from anywhere else, such as a
 # Check in Pile, the way goes through the cluster's API until
-# static_s3_disconnect.
+# static_s3_disconnect. Fails when neither way is open: rclone would try the
+# same address for half an hour before it gives up.
 static_s3_connect() {
   local secret_endpoint="$1" ns_svc port local_port log
   STATIC_S3_FORWARD=""
@@ -137,6 +138,7 @@ static_s3_connect() {
   done
   [ -n "$local_port" ] || cat "$log" >&2
   rm -f "$log"
+  [ -n "$local_port" ] || { static_s3_disconnect; return 1; }
 }
 
 static_s3_disconnect() {
@@ -144,6 +146,28 @@ static_s3_disconnect() {
   kill "$STATIC_S3_FORWARD" 2>/dev/null || true
   wait "$STATIC_S3_FORWARD" 2>/dev/null || true
   STATIC_S3_FORWARD=""
+}
+
+# Makes /404.html of the site what visitors see at an address that does not
+# exist, instead of Garage's own few words. A site without one keeps those.
+# The bucket's key needs `owner` for this. A bucket from before Push asked for it
+# gets it from the s3-operator moments after the deploy applied the S3Bucket,
+# hence the tries. Never fails a deploy: the pages are up already.
+static_s3_error_page() {
+  local endpoint="$1" bucket="$2" region="$3" access="$4" secret_key="$5"
+  local tries="${PUSH_ERROR_PAGE_TRIES:-10}" i code=""
+  local body='<WebsiteConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IndexDocument><Suffix>index.html</Suffix></IndexDocument><ErrorDocument><Key>404.html</Key></ErrorDocument></WebsiteConfiguration>'
+  for i in $(seq 1 "$tries"); do
+    # The key goes in through stdin: arguments are open to every process.
+    code="$(printf 'user = "%s:%s"\n' "$access" "$secret_key" | curl -sS -K - -o /dev/null -w '%{http_code}' --max-time 30 \
+      --aws-sigv4 "aws:amz:${region}:s3" -X PUT -H 'Content-Type: application/xml' --data-binary "$body" "${endpoint}/${bucket}?website")" || true
+    if [[ "$code" == 2?? ]]; then
+      echo "  /404.html answers for addresses that do not exist"
+      return 0
+    fi
+    [ "$i" -eq "$tries" ] || sleep 3
+  done
+  echo "WARNING: could not make /404.html the error page (HTTP ${code:-none}); visitors see Garage's own" >&2
 }
 
 static_s3_try_direct() {
@@ -162,7 +186,7 @@ static_s3_try_direct() {
   bucket="$(static_s3_secret_field "$json" BUCKET)" || return 1
   region="$(static_s3_secret_field "$json" AWS_DEFAULT_REGION || true)"
   region="${region:-garage}"
-  static_s3_connect "$endpoint"
+  static_s3_connect "$endpoint" || return 1
   endpoint="$STATIC_S3_ENDPOINT"
 
   echo "  endpoint: $endpoint"
@@ -199,7 +223,10 @@ static_s3_try_direct() {
     static_s3_rclone copy "$stage/_astro" "dst:${bucket}/_astro" --s3-endpoint "$endpoint" \
       --ignore-times --header-upload "Cache-Control: public, max-age=31536000, immutable" || return 1
   fi
-  static_s3_rclone copy "$stage" "dst:${bucket}" --s3-endpoint "$endpoint" --exclude "/_astro/**"
+  static_s3_rclone copy "$stage" "dst:${bucket}" --s3-endpoint "$endpoint" --exclude "/_astro/**" || return 1
+  if [ -f "$stage/404.html" ] && command -v curl >/dev/null 2>&1; then
+    static_s3_error_page "$endpoint" "$bucket" "$region" "$access" "$secret_key"
+  fi
 }
 
 static_s3_purge_bucket() {
@@ -218,7 +245,7 @@ static_s3_purge_bucket() {
   bucket="$(static_s3_secret_field "$json" BUCKET || static_s3_secret_field "$json" S3_BUCKET)" || return 1
   region="$(static_s3_secret_field "$json" AWS_DEFAULT_REGION || true)"
   region="${region:-garage}"
-  static_s3_connect "$endpoint"
+  static_s3_connect "$endpoint" || return 1
   endpoint="$STATIC_S3_ENDPOINT"
 
   echo "  purging s3://${bucket} at $endpoint"

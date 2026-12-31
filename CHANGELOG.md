@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- Static apps with a `404.html` show it, with status 404, at every address that does not exist. Before, visitors saw the storage server's own error. The bucket's key gets the right `owner` for this. Sites need no change and get it with their next deploy.
 - `push.provision.newApps`: a server that signs its requests, such as Pile, makes the namespace, the deploy key and the provisioning token of a new app (`POST /v1/apps` at a port of its own). It never touches an app, a namespace or a host that exists. See [New apps from Pile](docs/guide.md#deploy-credentials-and-provisioning).
 - `app.previewData = "copy"` for dockerfile apps: a preview starts with a copy of the live Postgres database and volumes and keeps it until it is removed. `PUSH_FRESH_DATA=1`, or "Fresh copy" in Pile, puts a new copy in its place. The provisioner makes the copies (`POST /v1/preview/data`), and only for apps whose live deploy allows it. On btrfs and XFS they share their blocks with the original.
 - Previews in Pile keep their data while they sleep: the step `preview` puts them to sleep, which stops the processes only.
@@ -36,6 +37,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- A static deploy that can reach the storage neither directly nor through the cluster's API goes to the upload from inside the cluster at once. Before, rclone first tried the closed address for many minutes.
 - Removing a preview whose namespace is already gone still removes what the provisioner keeps for it.
 - Two `dockerfile` deploys on one runner no longer use each other's registry login. All jobs of a shell runner are one user and shared podman's login file, so the later login replaced the earlier one, whose push failed with `requested access to the resource is denied`. Each deploy now logs in to a file of its own (`REGISTRY_AUTH_FILE`, or `DOCKER_CONFIG` for docker) and deletes it at the end. The logins that were there, for Docker Hub or a private base image, are copied into it.
 - Static sites upload within seconds from a runner that does not reach the cluster's inner network: through a port-forward of the cluster's API. The upload used to try for minutes before a pod in the cluster took over, and removing a preview could not empty its bucket at all.
