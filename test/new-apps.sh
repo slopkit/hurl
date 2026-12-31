@@ -9,4 +9,4 @@ PYTHON="$(nix --extra-experimental-features 'nix-command flakes' build --no-link
   with (builtins.getFlake \"git+file://$ROOT\").inputs.nixpkgs.legacyPackages.\${builtins.currentSystem};
   python3.withPackages (ps: [ ps.pyyaml ps.pyjwt ] ++ ps.pyjwt.optional-dependencies.crypto)")"
 export PATH="$PYTHON/bin:$PATH" PYTHONDONTWRITEBYTECODE=1
-exec python3 "$ROOT/test/lib/new_apps_test.py"
+exec python3 "$ROOT/test/lib/${1:-new_apps_test}.py" "${@:2}"

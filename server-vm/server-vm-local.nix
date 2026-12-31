@@ -40,13 +40,21 @@
         host.port = 18787;
         guest.port = 7878;
       }
+      {
+        from = "host";
+        host.port = 18788;
+        guest.port = 7879;
+      }
     ];
   };
 
   # QEMU user-net hostfwd reaches the guest's default address, not loopback.
   push.provision.host = "0.0.0.0";
   push.provision.apiServer = "https://127.0.0.1:16443";
-  networking.firewall.allowedTCPPorts = [ 7878 ];
+  networking.firewall.allowedTCPPorts = [
+    7878
+    7879
+  ];
   # Test-only tokens for the example apps the local e2e suite deploys.
   push.provision.tokens = {
     example = "e2e-token-example";
@@ -59,6 +67,15 @@
     example-static = "push.local/apps";
     example-web = "push.local/apps";
     example-data = "push.local/apps";
+  };
+
+  # test/e2e-new-apps.sh is the server that signs, on the host.
+  push.provision.newApps = {
+    enable = true;
+    host = "0.0.0.0";
+    issuer = "http://10.0.2.2:18790";
+    organisations.e2e = "push.local/apps";
+    domains = [ "127.0.0.1.nip.io" ];
   };
 
   environment.systemPackages = with pkgs; [

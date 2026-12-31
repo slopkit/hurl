@@ -80,7 +80,7 @@ def free_port():
 class Pile:
     """Signs tokens as Pile does and says its public keys."""
 
-    def __init__(self):
+    def __init__(self, port=0):
         self.key = ec.generate_private_key(ec.SECP256R1())
         public = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(self.key.public_key()))
         keys = json.dumps({"keys": [{**public, "use": "sig", "alg": "ES256", "kid": "one"}]}).encode()
@@ -94,7 +94,7 @@ class Pile:
             def log_message(self, *_):
                 pass
 
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
