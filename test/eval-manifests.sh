@@ -211,9 +211,12 @@ assert_contains "main ingress keeps SSO" "$MAIN_INGRESS" "authelia-authelia@kube
 assert_not_contains "main ingress does not list the public path" "$MAIN_INGRESS" '"path":"/public"'
 assert_not_contains "no public ingress without publicPaths" "$EXAMPLE" '-public'
 
-assert_contains "an app allows copies of its data in its own namespace" "$DATA" '"kind":"ConfigMap","name":"push-preview-data","namespace":"example-data"'
+COPIED="$(mktemp --suffix=.nix)"
+trap 'rm -f "$COPIED"' EXIT
+echo '{ app = { name = "example-data"; type = "dockerfile"; postgres.enable = true; previewData = "copy"; }; }' >"$COPIED"
+assert_contains "an app allows copies of its data in its own namespace" "$(eval_objects "$COPIED")" '"kind":"ConfigMap","name":"push-preview-data","namespace":"example-data"'
 assert_not_contains "an app that says nothing allows none" "$EXTRA_PORTS" 'push-preview-data'
-DATA_PREVIEW="$(eval_preview_objects "$ROOT/apps/example-data/deploy.nix" "example-data-rev-feature" "review.example.com")"
+DATA_PREVIEW="$(eval_preview_objects "$COPIED" "example-data-rev-feature" "review.example.com")"
 assert_not_contains "a preview allows nothing" "$DATA_PREVIEW" 'push-preview-data'
 
 allowed_copies() {
