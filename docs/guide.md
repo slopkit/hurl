@@ -337,6 +337,20 @@ make `from` before the deploy, in a step or job that keeps what it compiled.
 - The app is away while it starts again. The files are not on a volume: a pod that
   the cluster replaces waits for the next deploy.
 - `user` is the number of the user it runs as. Without it, that is the image's.
+- Push never empties the database or a volume, and does not know what an app keeps
+  there. When a branch changes a migration that its preview already ran, the app has
+  to begin anew by itself. Make a list of what the data depends on where you build,
+  and compare it at the start:
+
+  ```sh
+  # before the deploy, into the folder of `from`
+  git ls-files -s migrations seed >dist/data-version
+
+  # in the command of `run`; /data is a volume of the component
+  if ! cmp -s data-version /data/version; then
+    ./empty-and-seed && cp data-version /data/version
+  fi
+  ```
 
 ### Deploy credentials and provisioning
 

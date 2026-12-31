@@ -25,13 +25,21 @@ push_files_setup() {
   printf '%s\n' "$FILES_SETUP" "$rev" "$APP_NAME" "$DEPLOY_ROOT_DOMAIN" | sha256sum | cut -c 1-32
 }
 
+# What a Deployment says when it is as <setup> left it: the setup and its pod.
+# Somebody else may have changed the pod since, such as a commit that deploys
+# an image. Sleep changes only the number of pods.
+_push_files_mark() {
+  printf '%s-%s\n' "$2" "$(jq -cS .spec.template <<<"$1" | sha256sum | cut -c 1-16)"
+}
+
 # push_files_ready <setup>: is this preview there as it should be? One that
 # sleeps is, and wakes.
 push_files_ready() {
-  local setup="$1" name replicas
+  local setup="$1" name replicas deployment
   [ -n "$setup" ] || return 1
   while read -r name; do
-    [ "$(kubectl get deployment "$name" -n "$APP_NAME" -o json 2>/dev/null | jq -r --arg k "$PUSH_FILES_SETUP" '.metadata.annotations[$k] // ""')" = "$setup" ] || return 1
+    deployment="$(kubectl get deployment "$name" -n "$APP_NAME" -o json 2>/dev/null)" || return 1
+    [ "$(jq -r --arg k "$PUSH_FILES_SETUP" '.metadata.annotations[$k] // ""' <<<"$deployment")" = "$(_push_files_mark "$deployment" "$setup")" ] || return 1
   done < <(push_files_components)
   while read -r name; do
     replicas="$(jq --arg n "$name" '.[$n].replicas // 1' <<<"$COMPONENTS_JSON")"
@@ -41,9 +49,9 @@ push_files_ready() {
 
 # The running pods of a Deployment as it is now, once all are there. During a
 # rollout the pods of the version before are still there, and files sent to
-# them would go with them.
+# them would go with them. The first pod may have to pull the image.
 _push_files_pods() {
-  local name="$1" end=$((SECONDS + ${PUSH_FILES_POD_TIMEOUT:-120})) deployment hash want pods
+  local name="$1" end=$((SECONDS + ${PUSH_FILES_POD_TIMEOUT:-600})) deployment hash want pods
   while [ "$SECONDS" -lt "$end" ]; do
     deployment="$(kubectl get deployment "$name" -n "$APP_NAME" -o json)" || return 1
     if [ "$(jq '.metadata.generation == .status.observedGeneration' <<<"$deployment")" = true ]; then
@@ -126,9 +134,10 @@ push_files_send() {
 
 # push_files_done <setup>: the next deploy may only send files.
 push_files_done() {
-  local name
+  local name deployment
   [ -n "$1" ] || return 0
   while read -r name; do
-    kubectl annotate deployment "$name" -n "$APP_NAME" --overwrite "$PUSH_FILES_SETUP=$1" >/dev/null || return 1
+    deployment="$(kubectl get deployment "$name" -n "$APP_NAME" -o json)" || return 1
+    kubectl annotate deployment "$name" -n "$APP_NAME" --overwrite "$PUSH_FILES_SETUP=$(_push_files_mark "$deployment" "$1")" >/dev/null || return 1
   done < <(push_files_components)
 }

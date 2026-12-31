@@ -118,6 +118,14 @@ try() {
   assert_eq "the first files run" "$(says)" first
   push_files_ready one || fail "not ready after a deploy"
   ! push_files_ready two || fail "ready for another setup"
+  local pod="$WORKDIR/deployment.json"; cp "$pod" "$pod.was"
+  jq '.spec.replicas = 0 | .metadata.generation = 4' "$pod.was" >"$pod"
+  push_files_ready one || fail "not ready after sleep"
+  # A commit that deploys an image, or an older Push, leaves the mark.
+  jq '.spec.template.spec.containers = [{image: "built:1"}]' "$pod.was" >"$pod"
+  ! push_files_ready one || fail "ready although the pod is another one"
+  mv "$pod.was" "$pod"
+  echo "ok: ready for as long as the pod is the one that was set up"
   calls >/dev/null
 
   printf second >"$WORKDIR/app/dist/says"
