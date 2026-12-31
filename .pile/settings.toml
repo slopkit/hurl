@@ -2,7 +2,7 @@
 # agent starts may read only what this file allows. The code of every Thread in the
 # repositories named here can read this one.
 [checks]
-threads_read_by = ["pile", "solomon"]
+threads_read_by = ["pile", "solomon", "crank-website"]
 # The same for the repository of each new project that a person agreed to: only those
 # whose app got its place from Pile, so nobody else is let in.
 new_apps_read = true
