@@ -116,6 +116,11 @@ if [[ " \$* " == *"?website"* ]]; then
   if [ "\${NO_OWNER:-}" = 1 ]; then printf 403; else printf 200; fi
   exit 0
 fi
+if [[ " \$* " == *"https://s3."* ]]; then
+  [ "\${PUBLIC:-}" = 1 ] || exit 6
+  echo '<Error><Code>AccessDenied</Code></Error>'
+  exit 0
+fi
 [ "\${UNREACHED:-}" != 1 ]
 EOF
 chmod +x "$WORKDIR/bin/nix" "$WORKDIR/bin/kubectl" "$WORKDIR/bin/rclone" "$WORKDIR/bin/curl"
@@ -166,6 +171,14 @@ if UNREACHED=1 RCLONE_FAIL=1 static_s3_purge_bucket example-static example-stati
   fail "a purge that failed looks fine"
 fi
 echo "ok: an unreachable ClusterIP is reached through the cluster's API"
+rm -f "$WORKDIR/forward.pid"
+: >"$WORKDIR/logs/rclone"
+UNREACHED=1 PUBLIC=1 PUSH_ROOT_DOMAIN=example.com populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$PATHS_JSON" >/dev/null \
+  || fail "upload at the public address"
+UNREACHED=1 PUBLIC=1 PUSH_ROOT_DOMAIN=example.com static_s3_purge_bucket example-static example-static-s3 >/dev/null || fail "purge at the public address"
+[ "$(grep -c 'https://s3.example.com' "$WORKDIR/logs/rclone")" = 2 ] || fail "the public address of the storage was not used"
+[ ! -e "$WORKDIR/forward.pid" ] || fail "a port-forward started although the public address answers"
+echo "ok: a public address of the storage comes first"
 : >"$WORKDIR/logs/rclone"
 UNREACHED=1 NO_FORWARD=1 populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$PATHS_JSON" 2>/dev/null \
   || fail "without a port-forward the pod should still upload"

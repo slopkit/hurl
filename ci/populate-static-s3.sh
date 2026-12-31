@@ -102,17 +102,23 @@ static_s3_runner_endpoint() {
 }
 
 # Sets STATIC_S3_ENDPOINT for a bucket whose Secret names the address $1. A
-# runner on the node reaches the cluster's inside; from anywhere else, such as a
-# Check in Pile, the way goes through the cluster's API until
+# runner on the node reaches the cluster's inside. From anywhere else, such as a
+# Check in Pile, the storage is at s3.<PUSH_ROOT_DOMAIN>, when something there
+# answers as S3 does. Failing that, the way goes through the cluster's API until
 # static_s3_disconnect. Fails when neither way is open: rclone would try the
 # same address for half an hour before it gives up.
 static_s3_connect() {
-  local secret_endpoint="$1" ns_svc port local_port log
+  local secret_endpoint="$1" ns_svc port local_port log public
   STATIC_S3_FORWARD=""
   STATIC_S3_ENDPOINT="$(static_s3_runner_endpoint "$secret_endpoint")"
   [ -z "${PUSH_S3_ENDPOINT:-}" ] && command -v curl >/dev/null 2>&1 || return 0
   # Any answer will do, also "access denied".
   if curl -s -o /dev/null --connect-timeout 5 --max-time 15 "$STATIC_S3_ENDPOINT"; then
+    return 0
+  fi
+  public="https://s3.${PUSH_ROOT_DOMAIN:-invalid}"
+  if curl -s --connect-timeout 5 --max-time 15 "$public/" | grep -q '<Code>AccessDenied</Code>'; then
+    STATIC_S3_ENDPOINT="$public"
     return 0
   fi
   ns_svc="$(static_s3_cluster_ns_svc "$secret_endpoint")" || return 0
