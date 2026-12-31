@@ -167,9 +167,8 @@ tar -C "$WORKDIR/app/dist" -cf "$WORKDIR/plain" .
 for end in tar tar.gz tar.zst; do
   case "$end" in tar) cat "$WORKDIR/plain" ;; tar.gz) gzip -c "$WORKDIR/plain" ;; tar.zst) zstd -qc "$WORKDIR/plain" ;; esac >"$WORKDIR/files.$end"
   _push_files_tar "$WORKDIR/files.$end" "$WORKDIR/got"
-  cmp "$WORKDIR/plain" "$WORKDIR/got" || fail "$end"
+  assert_eq "from a .$end file" "$(sha256sum <"$WORKDIR/got")" "$(sha256sum <"$WORKDIR/plain")"
 done
-echo "ok: from a .tar, .tar.gz or .tar.zst file"
 mkdir -p "$WORKDIR/deep/a/b c" && touch "$WORKDIR/deep/a/b c/file" "$WORKDIR/deep/x"
 tar -C "$WORKDIR/deep" -cf "$WORKDIR/deep.tar" "a/b c/file" x x
 assert_eq "files are counted with their folders, and once" "$(_push_files_count "$WORKDIR/deep.tar")" 4
