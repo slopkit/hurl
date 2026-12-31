@@ -3,7 +3,7 @@
 # calls it from outside, with `kubectl exec`.
 #
 # Usage: take.sh has VERSION                     are its files here already?
-#        take.sh get VERSION BYTES <TAR          puts them here
+#        take.sh get VERSION COUNT <TAR          puts them here
 #        take.sh show VERSION PORT PATH SECONDS  runs it, and waits until it
 #                                                answers at PATH ("": is there)
 dir="${PUSH_FILES_DIR:-/push-files}"
@@ -27,16 +27,15 @@ case "$1" in
   has) [ -d "$dir/versions/$version" ] ;;
   get)
     new="$dir/versions/new.$$"
-    trap 'rm -rf "${dir:?}/versions/new.$$" "${dir:?}/versions/new.$$.tar"' EXIT
+    trap 'rm -rf "${dir:?}/versions/new.$$"' EXIT
     mkdir -p "$new"
-    cat >"$new.tar" || exit 1
-    # A connection that breaks looks like the end of the files.
-    if [ "$(wc -c <"$new.tar" | tr -d ' ')" != "${3:?how many bytes}" ]; then
+    # A connection that breaks between two files looks like the end of them.
+    if ! tar -C "$new" -xo || [ "$(find "$new" -mindepth 1 | wc -l | tr -d ' ')" != "${3:?how many files}" ]; then
       echo "Not all files of $version arrived." >&2
       exit 1
     fi
-    tar -C "$new" -xof "$new.tar" || exit 1
     rm -rf "${dir:?}/versions/${version:?}"
+    chmod 755 "$new"
     mv "$new" "$dir/versions/$version"
     ;;
   show)

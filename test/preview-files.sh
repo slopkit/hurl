@@ -144,7 +144,8 @@ try() {
   assert_eq "a good one after it runs" "$(says)" second
 
   # Half of a transfer.
-  if head -c 100 "$WORKDIR/server.py" | PATH="$POD_PATH" $POD_SH "$ROOT/modules/backends/kubernetes/in-pod/take.sh" get abc 5000 2>/dev/null; then fail "half of the files count as all"; fi
+  if tar -C "$WORKDIR/app/dist" -cf - . | head -c 2000 | PATH="$POD_PATH" $POD_SH "$ROOT/modules/backends/kubernetes/in-pod/take.sh" get abc 2 2>/dev/null; then fail "half of a file counts as all"; fi
+  if tar -C "$WORKDIR/app/dist" -cf - says | PATH="$POD_PATH" $POD_SH "$ROOT/modules/backends/kubernetes/in-pod/take.sh" get abc 2 2>/dev/null; then fail "one of two files counts as all"; fi
   [ ! -e "$PUSH_FILES_DIR/versions/abc" ] || fail "half of the files stay"
   echo "ok: a broken transfer leaves nothing"
   # As the cluster ends a pod. Its files stay for the container that comes after.
@@ -169,6 +170,9 @@ for end in tar tar.gz tar.zst; do
   cmp "$WORKDIR/plain" "$WORKDIR/got" || fail "$end"
 done
 echo "ok: from a .tar, .tar.gz or .tar.zst file"
+mkdir -p "$WORKDIR/deep/a/b c" && touch "$WORKDIR/deep/a/b c/file" "$WORKDIR/deep/x"
+tar -C "$WORKDIR/deep" -cf "$WORKDIR/deep.tar" "a/b c/file" x x
+assert_eq "files are counted with their folders, and once" "$(_push_files_count "$WORKDIR/deep.tar")" 4
 if _push_files_tar "$WORKDIR/nowhere" "$WORKDIR/got" 2>"$WORKDIR/said"; then fail "missing files are no mistake"; fi
 grep -q "made before the deploy" "$WORKDIR/said"
 echo "ok: files that are missing are a mistake"

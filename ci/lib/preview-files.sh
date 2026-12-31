@@ -86,19 +86,28 @@ _push_files_tar() {
   esac
 }
 
+# How many files and folders come out of it. A tar can name one twice, or leave
+# out the folder that a file is in.
+_push_files_count() {
+  tar -tf "$1" | sed 's|^\./||; s|/$||' | awk '
+    $0 == "" || $0 == "." { next }
+    { path = ""; n = split($0, part, "/"); for (i = 1; i <= n; i++) { path = path "/" part[i]; seen[path] = 1 } }
+    END { n = 0; for (path in seen) n++; print n }'
+}
+
 # Send one component its files, and wait until it answers with them.
 _push_files_send_one() {
-  local name="$1" tar="$2" from version bytes port path pod pods
+  local name="$1" tar="$2" from version count port path pod pods
   from="$(jq -r --arg n "$name" '.[$n].previewFiles.from' <<<"$COMPONENTS_JSON")"
   port="$(jq --arg n "$name" '.[$n].port // 80' <<<"$COMPONENTS_JSON")"
   path="$(jq -r --arg n "$name" '.[$n].healthPath // ""' <<<"$COMPONENTS_JSON")"
   _push_files_tar "$APP_DIR/$from" "$tar" || return 1
-  version="$(sha256sum "$tar" | cut -c 1-16)" bytes="$(stat -c %s "$tar")"
+  version="$(sha256sum "$tar" | cut -c 1-16)" count="$(_push_files_count "$tar")"
   pods="$(_push_files_pods "$name")" || return 1
   for pod in $pods; do
     if ! kubectl exec -n "$APP_NAME" "$pod" -- sh /push/take.sh has "$version" </dev/null 2>/dev/null; then
-      echo "--- $name: sending files $version to $pod ($((bytes / 1048576)) MB) ---"
-      kubectl exec -i -n "$APP_NAME" "$pod" -- sh /push/take.sh get "$version" "$bytes" <"$tar" || return 1
+      echo "--- $name: sending files $version to $pod ($(($(stat -c %s "$tar") / 1048576)) MB) ---"
+      kubectl exec -i -n "$APP_NAME" "$pod" -- sh /push/take.sh get "$version" "$count" <"$tar" || return 1
     fi
     kubectl exec -n "$APP_NAME" "$pod" -- sh /push/take.sh show "$version" "$port" "$path" "${PUSH_FILES_TIMEOUT:-180}" </dev/null || return 1
     echo "--- $name: $pod runs files $version ---"
