@@ -280,9 +280,12 @@ who can push may see all of that.
   branch that sets `previewData` itself gets no copy. So the first preview with live
   data comes after the setting has been deployed.
 - A preview keeps its copy, and what is changed in it, through every deploy, until it
-  is removed. A deploy with `PUSH_FRESH_DATA=1` (in GitLab a variable of the job
-  `deploy_review`; in Pile the button "Fresh copy") puts a new copy in its place. When
-  that copy cannot be made, the preview keeps what it had.
+  is removed. In Pile the button "Fresh copy" puts a new copy in its place, elsewhere a
+  deploy with `PUSH_FRESH_DATA=1` in its environment. When that copy cannot be made, the
+  preview keeps what it had.
+- GitLab passes no variables to a job that starts by itself, such as `deploy_review`.
+  There, run `stop_review` and then `deploy_review` again. Its volumes are then as they
+  are live now, and its database at most a day old.
 - A preview from before the setting has data of its own and keeps that until somebody
   asks for a fresh copy.
 - Files in `objectStorage` are not copied. Rows that point to them have none in the
