@@ -104,7 +104,8 @@ static_s3_runner_endpoint() {
 # Sets STATIC_S3_ENDPOINT for a bucket whose Secret names the address $1. A
 # runner on the node reaches the cluster's inside; from anywhere else, such as a
 # Check in Pile, the way goes through the cluster's API until
-# static_s3_disconnect.
+# static_s3_disconnect. Fails when neither way is open: rclone would try the
+# same address for half an hour before it gives up.
 static_s3_connect() {
   local secret_endpoint="$1" ns_svc port local_port log
   STATIC_S3_FORWARD=""
@@ -137,6 +138,7 @@ static_s3_connect() {
   done
   [ -n "$local_port" ] || cat "$log" >&2
   rm -f "$log"
+  [ -n "$local_port" ] || { static_s3_disconnect; return 1; }
 }
 
 static_s3_disconnect() {
@@ -184,7 +186,7 @@ static_s3_try_direct() {
   bucket="$(static_s3_secret_field "$json" BUCKET)" || return 1
   region="$(static_s3_secret_field "$json" AWS_DEFAULT_REGION || true)"
   region="${region:-garage}"
-  static_s3_connect "$endpoint"
+  static_s3_connect "$endpoint" || return 1
   endpoint="$STATIC_S3_ENDPOINT"
 
   echo "  endpoint: $endpoint"
@@ -243,7 +245,7 @@ static_s3_purge_bucket() {
   bucket="$(static_s3_secret_field "$json" BUCKET || static_s3_secret_field "$json" S3_BUCKET)" || return 1
   region="$(static_s3_secret_field "$json" AWS_DEFAULT_REGION || true)"
   region="${region:-garage}"
-  static_s3_connect "$endpoint"
+  static_s3_connect "$endpoint" || return 1
   endpoint="$STATIC_S3_ENDPOINT"
 
   echo "  purging s3://${bucket} at $endpoint"

@@ -166,8 +166,10 @@ if UNREACHED=1 RCLONE_FAIL=1 static_s3_purge_bucket example-static example-stati
   fail "a purge that failed looks fine"
 fi
 echo "ok: an unreachable ClusterIP is reached through the cluster's API"
-UNREACHED=1 NO_FORWARD=1 RCLONE_FAIL=1 populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$PATHS_JSON" 2>/dev/null \
+: >"$WORKDIR/logs/rclone"
+UNREACHED=1 NO_FORWARD=1 populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$PATHS_JSON" 2>/dev/null \
   || fail "without a port-forward the pod should still upload"
+[ "$(grep -c '^rclone copy' "$WORKDIR/logs/rclone")" = 1 ] || fail "rclone tried an address that does not answer"
 [ -f "$WORKDIR/logs/kubectl-run" ] || fail "without a port-forward the pod should upload"
 echo "ok: without that way the in-cluster pod uploads"
 
