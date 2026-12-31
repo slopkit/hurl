@@ -138,7 +138,7 @@ run_pile() {
 assert_eq "run-pile.sh deploy" "$(run_pile deploy)" \
   $'run-deploy apiVersion: v1 key /pile/in/bin/pile-buildah plain\nrun-wait apiVersion: v1 key /pile/in/bin/pile-buildah plain'
 # A deploy that is good but could not prune ends with 75: the wait still runs and
-# the Check ends with that code. Any other failure stops before the wait.
+# the step ends with that code. Any other failure stops before the wait.
 printf '#!/bin/sh\necho run-deploy; exit 75\n' >"$tree/ci/run-deploy.sh"
 rc=0
 out="$(run_pile deploy)" || rc=$?
@@ -164,12 +164,6 @@ printf '#!/bin/sh\necho "$1 own=${PUSH_PREVIEW_KUBECONFIG:+yes} url=$PUSH_PROVIS
 own_key() { env HOME="$WORKDIR/home" PATH="$WORKDIR/bin:$PATH" PUSH_PROVISION_URL=http://provisioner PUSH_PROVISION_TOKEN=t "$@" bash "$tree/ci/run-pile.sh" stop; }
 assert_eq "a kubeconfig goes before the provisioner" "$(own_key DEPLOY_KUBECONFIG=key)" " own=yes url=http://provisioner token=t"
 assert_eq "without a kubeconfig the provisioner is asked" "$(own_key DEPLOY_KUBECONFIG=)" " own= url=http://provisioner token=t"
-
-# The shared Check hands on a kubeconfig that is there, and lives without one.
-command_of() { sed -n 's/^\(DEPLOY_KUBECONFIG=.*\) bash .*/\1/p' "$ROOT/.pile/shared/preview.toml" | sort -u | sed "s/{{input.kubeconfig}}/$1/"; }
-assert_eq "preview.toml: run, sleep and stop take the same" "$(command_of X | wc -l)" 1
-assert_eq "preview.toml: a kubeconfig" "$(KEY=value bash -euc "$(command_of KEY); echo \"\$DEPLOY_KUBECONFIG\"")" value
-assert_eq "preview.toml: none" "$(bash -euc "$(command_of ""); echo \"[\$DEPLOY_KUBECONFIG]\"")" "[]"
 
 if run_pile destroy 2>/dev/null; then fail "run-pile.sh took an unknown word"; fi
 

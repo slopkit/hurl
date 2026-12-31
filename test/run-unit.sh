@@ -29,6 +29,7 @@ tests=(
   test/prune-manifests.sh
   test/deploy-prune.sh
   test/ci-env.sh
+  test/crank-steps.sh
   test/push-clone.sh
   test/nix-ci-conf.sh
   test/build-push-image.sh
