@@ -16,9 +16,12 @@ description: Use when running, changing or debugging Push's local end-to-end tes
 
 Done when every app passes the HTTP check, or you have the failing job's log under `test/state/`.
 
+`./test/e2e-new-apps.sh` then checks new apps (`POST /v1/apps`) in the same VM, and
+`./test/e2e-preview-data.sh` copies of live data.
+
 ## The VM
 
-- Ports forwarded from the host (`server-vm/server-vm-local.nix`): SSH 2222, HTTP 18080, HTTPS 18443, Kubernetes 16443. When a host port is taken, move the host side to a free port and keep every forward: the deploy and verify steps need all four.
+- Ports forwarded from the host (`server-vm/server-vm-local.nix`): SSH 2222, HTTP 18080, HTTPS 18443, Kubernetes 16443, the provisioner 18787 and its port for new apps 18788. When a host port is taken, move the host side to a free port and keep every forward: the deploy and verify steps need them all.
 - SSH uses the key `test/state/ssh/id_ed25519`; keep scripts on key auth.
 - `kubectl` inside the VM needs `KUBECONFIG=/etc/rancher/k3s/k3s.yaml`.
 - The console banner lists deployed app links in `/run/issue`.
