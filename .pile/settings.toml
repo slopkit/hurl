@@ -3,3 +3,6 @@
 # repositories named here can read this one.
 [checks]
 threads_read_by = ["pile", "solomon"]
+# The same for the repository of each new project that a person agreed to: only those
+# whose app got its place from Pile, so nobody else is let in.
+new_apps_read = true
