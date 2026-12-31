@@ -37,6 +37,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Static apps deploy from Pile without the detour through a pod, and their previews can be removed: a Check now reaches the storage at `s3.<domain>`. Before, uploads took minutes and the removal of a preview failed.
 - A static deploy that can reach the storage neither directly nor through the cluster's API goes to the upload from inside the cluster at once. Before, rclone first tried the closed address for many minutes.
 - Removing a preview whose namespace is already gone still removes what the provisioner keeps for it.
 - Two `dockerfile` deploys on one runner no longer use each other's registry login. All jobs of a shell runner are one user and shared podman's login file, so the later login replaced the earlier one, whose push failed with `requested access to the resource is denied`. Each deploy now logs in to a file of its own (`REGISTRY_AUTH_FILE`, or `DOCKER_CONFIG` for docker) and deletes it at the end. The logins that were there, for Docker Hub or a private base image, are copied into it.
