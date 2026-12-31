@@ -21,6 +21,22 @@ let
       )
     else
       cfg.tokensFile;
+  newApps = pkgs.writeText "push-new-apps.json" (
+    builtins.toJSON {
+      inherit (cfg.newApps)
+        host
+        port
+        issuer
+        audience
+        organisations
+        domains
+        ;
+      state = "/var/lib/push-provision/apps.json";
+    }
+  );
+  python = pkgs.python3.withPackages (
+    ps: lib.optionals cfg.newApps.enable ([ ps.pyjwt ] ++ ps.pyjwt.optional-dependencies.crypto)
+  );
   provisionerCli = pkgs.writeShellScriptBin "push-provisioner" ''
     export PUSH_ADMIN_KUBECONFIG="''${PUSH_ADMIN_KUBECONFIG:-${cfg.adminKubeconfig}}"
     export PUSH_K3S_BIN="''${PUSH_K3S_BIN:-${cfg.k3sBin}}"
@@ -110,6 +126,48 @@ in
       default = { };
       description = "app->registry project prefix (e.g. registry.example/slopkit/roast) whose image tars the app may import.";
     };
+
+    newApps = {
+      enable = lib.mkEnableOption "a second port where a server such as Pile makes new apps (`POST /v1/apps`), each with a token (JWT) that it signs. It cannot touch an app, a namespace or a host that exists";
+
+      host = lib.mkOption {
+        type = lib.types.str;
+        default = "127.0.0.1";
+        description = "Address for new apps. Nothing else is served there.";
+      };
+
+      port = lib.mkOption {
+        type = lib.types.port;
+        default = 7879;
+        description = "Port for new apps.";
+      };
+
+      issuer = lib.mkOption {
+        type = lib.types.str;
+        example = "https://code.example.com";
+        description = "Server whose tokens count, without a slash at the end. Its public keys are read from /.well-known/jwks.json there.";
+      };
+
+      audience = lib.mkOption {
+        type = lib.types.str;
+        default = "push-provisioner";
+        description = "What the claim `aud` of the tokens has to be.";
+      };
+
+      organisations = lib.mkOption {
+        type = lib.types.attrsOf lib.types.str;
+        example = {
+          "01a2c119-bca9-7213-8da2-b3e2e0f76c09" = "code.example.com/acme";
+        };
+        description = "Id of each organisation that may make apps -> where the registry has the images of its repositories.";
+      };
+
+      domains = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        example = [ "example.com" ];
+        description = "New apps may only ask for host names below these domains.";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -145,9 +203,16 @@ in
         PUSH_PROVISION_HELPER = helper;
         PUSH_K3S_BIN = cfg.k3sBin;
         PUSH_PRIVILEGED_APPS = lib.concatStringsSep " " cfg.privilegedApps;
+      }
+      // lib.optionalAttrs cfg.newApps.enable {
+        PUSH_PROVISION_NEW_APPS = newApps;
+        SSL_CERT_FILE = config.security.pki.caBundle;
       };
       serviceConfig = {
-        ExecStart = "${pkgs.python3}/bin/python3 ${server}";
+        ExecStart = "${python}/bin/python3 ${server}";
+        # What was made for new apps, their tokens included.
+        StateDirectory = "push-provision";
+        StateDirectoryMode = "0700";
         Restart = "on-failure";
         RestartSec = "5s";
       };
