@@ -3,6 +3,7 @@
 import http.server
 import json
 import os
+import secrets
 import socket
 import stat
 import subprocess
@@ -82,8 +83,10 @@ class Pile:
 
     def __init__(self, port=0):
         self.key = ec.generate_private_key(ec.SECP256R1())
+        # Another key has another name, or the service would trust its memory.
+        self.kid = secrets.token_hex(8)
         public = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(self.key.public_key()))
-        keys = json.dumps({"keys": [{**public, "use": "sig", "alg": "ES256", "kid": "one"}]}).encode()
+        keys = json.dumps({"keys": [{**public, "use": "sig", "alg": "ES256", "kid": self.kid}]}).encode()
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -102,7 +105,7 @@ class Pile:
         self.server.shutdown()
         self.server.server_close()
 
-    def token(self, key=..., algorithm="ES256", kid="one", **claims):
+    def token(self, key=..., algorithm="ES256", kid=None, **claims):
         now = int(time.time())
         claims = {
             "iss": self.url,
@@ -118,7 +121,7 @@ class Pile:
             **claims,
         }
         claims = {name: value for name, value in claims.items() if value is not None}
-        return jwt.encode(claims, self.key if key is ... else key, algorithm=algorithm, headers={"kid": kid})
+        return jwt.encode(claims, self.key if key is ... else key, algorithm=algorithm, headers={"kid": kid or self.kid})
 
 
 class NewApps(unittest.TestCase):
