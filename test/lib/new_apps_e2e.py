@@ -40,9 +40,9 @@ if (code, again["token"], again["created"]) != (200, made["token"], False):
 print("ok: the same request gives the same token")
 
 expect(409, "belongs to the repository 'fresh'", repository_id="other")
-expect(409, "exists already", app="example")
-expect(409, "in use on the cluster", app="databases")
-expect(409, "reserved", app="garage")
+expect(409, "exists already", app="example", hosts=[])
+expect(409, "in use on the cluster", app="databases", hosts=[])
+expect(409, "reserved", app="garage", hosts=[])
 expect(409, "in use by 'example'", app="other", hosts=["example.127.0.0.1.nip.io"])
 expect(409, "not below", app="other", hosts=["other.example.com"])
 expect(401, "expired", exp=1)
