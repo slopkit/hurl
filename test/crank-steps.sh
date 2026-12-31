@@ -69,6 +69,7 @@ assert_eq "the scripts of the version that was named" "$(run newest copy)" '"no"
 plan="$(crank show --json)"
 for what in sleep stop; do
   assert_eq "a preview has run-pile.sh $what" "$(jq -r --arg what "$what" '[.. | .actions? // empty | .[$what] | [.. | .value? // empty] | index($what) != null] | unique | .[]' <<<"$plan")" true
+  assert_eq "$what has the secrets of the app" "$(jq -c --arg what "$what" '[.. | .copy? // empty | .actions? // empty | .[$what] | [.. | .secret? // empty]] | max' <<<"$plan")" '["SESSION_KEY","TRY"]'
 done
 
 # Each version of the package deploys with a commit that exists.

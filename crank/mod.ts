@@ -13,10 +13,21 @@ const has = ["nix-build", "image-build"] as const;
 
 interface Where { readonly domain: string; readonly manifest: string; readonly push: string; readonly provisioner?: string | undefined; readonly files: readonly string[] }
 
+/**
+ * `sh`, with these secrets in its environment. A Crank before crank-read 0.1.2
+ * gives `env` to the command of a step and not to its `stop` and `sleep`.
+ */
+function naming(env: readonly Secret[]) {
+  return (text: TemplateStringsArray, ...values: Parameters<typeof sh>[1][]): Command => {
+    const raw = env.length === 0 ? text.raw : [...env.map((_, i) => (i === 0 ? ": " : " ")), `\n${text.raw[0]}`, ...text.raw.slice(1)];
+    return sh(Object.assign([...raw], { raw }), ...env, ...values);
+  };
+}
+
 /** Runs Push's own script, the one that GitLab's jobs run too. */
-function script<T extends "any code" | "agreed code">(what: "deploy" | "sleep" | "stop", o: Where, kubeconfig: Secret<T> | undefined, copy = false): Command<T> {
+function script<T extends "any code" | "agreed code">(what: "deploy" | "sleep" | "stop", o: Where, kubeconfig: Secret<T> | undefined, copy = false, env: readonly Secret<T>[] = []): Command<T> {
   const key = kubeconfig ?? "";
-  return sh`push="$(mktemp -d)/push"
+  return naming(env)`push="$(mktemp -d)/push"
 git clone --quiet "$PILE_URL/$PILE_ORG/push.git" "$push"
 git -C "$push" -c advice.detachedHead=false checkout --quiet ${o.push}
 export PILE_OUTPUT="\${PILE_OUTPUT:-$(mktemp)}" name="\${PILE_ENVIRONMENT:-}"
@@ -69,6 +80,6 @@ export const preview = (o: {
 }): ReturnType<typeof previewed> => {
   const where: Where = { domain: o.domain, manifest: o.manifest ?? "deploy.nix", push: o.push ?? VERSION, provisioner: o.provisioner, files: o.files ?? [] };
   return previewed(script("deploy", where, o.kubeconfig, true), {
-    stop: script("stop", where, o.kubeconfig, true), sleep: script("sleep", where, o.kubeconfig, true), in: shell, timeout: "1h", machine: { has: [...has, ...(o.has ?? [])] }, reads: ["push"], env: o.env ?? [],
+    stop: script("stop", where, o.kubeconfig, true, o.env), sleep: script("sleep", where, o.kubeconfig, true, o.env), in: shell, timeout: "1h", machine: { has: [...has, ...(o.has ?? [])] }, reads: ["push"], env: o.env ?? [],
   });
 };
