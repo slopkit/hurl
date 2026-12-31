@@ -189,6 +189,22 @@ in {
       description = "Ephemeral GitLab review app. Preview S3 buckets are not deletion-protected";
     };
 
+    previewData = mkOption {
+      type = types.enum [ "empty" "copy" ];
+      default = "empty";
+      description = ''
+        What a preview starts with. `copy` gives each one a copy of the live
+        Postgres database (`postgres`) and of the live volumes (`storage`), made
+        by the provisioner. It keeps that copy, with what is changed in it, until
+        the preview is removed. Files in `objectStorage` are not copied.
+
+        The copy is complete: whoever can run code in a preview can read every
+        user's data and every secret the app keeps there. Only what the default
+        branch has deployed counts, so a branch cannot turn this on for itself.
+        dockerfile apps only.
+      '';
+    };
+
     domain = mkOption {
       type = types.nullOr types.str;
       default = null;

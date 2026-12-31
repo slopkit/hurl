@@ -211,6 +211,30 @@ assert_contains "main ingress keeps SSO" "$MAIN_INGRESS" "authelia-authelia@kube
 assert_not_contains "main ingress does not list the public path" "$MAIN_INGRESS" '"path":"/public"'
 assert_not_contains "no public ingress without publicPaths" "$EXAMPLE" '-public'
 
+COPIED="$(mktemp --suffix=.nix)"
+trap 'rm -f "$COPIED"' EXIT
+echo '{ app = { name = "example-data"; type = "dockerfile"; postgres.enable = true; previewData = "copy"; }; }' >"$COPIED"
+assert_contains "an app allows copies of its data in its own namespace" "$(eval_objects "$COPIED")" '"kind":"ConfigMap","name":"push-preview-data","namespace":"example-data"'
+assert_not_contains "an app that says nothing allows none" "$EXTRA_PORTS" 'push-preview-data'
+DATA_PREVIEW="$(eval_preview_objects "$COPIED" "example-data-rev-feature" "review.example.com")"
+assert_not_contains "a preview allows nothing" "$DATA_PREVIEW" 'push-preview-data'
+
+allowed_copies() {
+  nix eval --impure --raw --expr "
+    let
+      push = builtins.getFlake \"${ROOT}\";
+      eval = push.lib.x86_64-linux.mkAppEval { deployNix = { app = { name = \"shop\"; type = \"$1\"; previewData = \"copy\"; } // ($2); }; };
+    in (builtins.head (builtins.filter (o: o.kind == \"ConfigMap\") eval.config.kubernetes.objects)).data.\"copy.json\"
+  " 2>&1
+}
+assert_contains "the volume of an app without components is named after it" "$(allowed_copies dockerfile '{ storage.enable = true; }')" \
+  '{"postgres":false,"volumes":[{"claim":"shop-data","perApp":true}]}'
+assert_contains "volumes of components keep their name" \
+  "$(allowed_copies dockerfile '{ postgres.enable = true; components.web.storage.enable = true; components.shop.storage.enable = true; components.job = { }; }')" \
+  '{"postgres":true,"volumes":[{"claim":"shop-data","perApp":false},{"claim":"web-data","perApp":false}]}'
+assert_contains "nothing to copy is an error" "$(allowed_copies dockerfile '{ }' || true)" "neither postgres nor storage"
+assert_contains "copies are for dockerfile apps" "$(allowed_copies static '{ }' || true)" 'requires app.type = "dockerfile"'
+
 # Every object carries the label a deploy prunes by, with its namespace as the
 # value, and no pod template or selector gains a label (a rollout would restart
 # and a selector is immutable). ci/apply-manifests.sh names the label and the

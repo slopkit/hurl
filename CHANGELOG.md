@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `app.previewData = "copy"` for dockerfile apps: a preview starts with a copy of the live Postgres database and volumes and keeps it until it is removed. `PUSH_FRESH_DATA=1`, or "Fresh copy" in Pile, puts a new copy in its place. The provisioner makes the copies (`POST /v1/preview/data`), and only for apps whose live deploy allows it. On btrfs and XFS they share their blocks with the original.
+- Previews in Pile keep their data while they sleep: the shared Check `preview` has a `sleep` command, which stops the processes only. It needs a Pile that knows it.
+- `preview` for Pile takes `provision_url`: the provisioner then makes the previews and gives the Check a key for one of them, and the project needs no account that may make namespaces.
 - Deploys from Pile: the shared Checks `deploy` and `preview` (`.pile/shared/`) and `ci/run-pile.sh` run the GitLab jobs' scripts, with a preview for every Thread that goes when the Thread settles. `ci/lib/ci-env.sh` is now the only place where the deploy reads `CI_*` or `PILE_*`. Nothing changes for projects on GitLab. Agents get previews, too, where Push's repository allows it (`threads_read_by`, see the guide).
 - `app.postgres.enable` for one-VM deploys: a Postgres next to the app, with the variables apps get on the cluster. `app.vm.postgresVersion` picks the major version.
 - `cram.url` for one-VM deploys: the update address of a Cram app without a domain, such as one released from Pile.
@@ -32,6 +35,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
+- Removing a preview whose namespace is already gone still removes what the provisioner keeps for it.
 - Two `dockerfile` deploys on one runner no longer use each other's registry login. All jobs of a shell runner are one user and shared podman's login file, so the later login replaced the earlier one, whose push failed with `requested access to the resource is denied`. Each deploy now logs in to a file of its own (`REGISTRY_AUTH_FILE`, or `DOCKER_CONFIG` for docker) and deletes it at the end. The logins that were there, for Docker Hub or a private base image, are copied into it.
 - Static sites upload within seconds from a runner that does not reach the cluster's inner network: through a port-forward of the cluster's API. The upload used to try for minutes before a pod in the cluster took over, and removing a preview could not empty its bucket at all.
 - Deploy jobs no longer write `~/.config/nix/nix.conf` on the runner. The file was shared by every job on the host and named `https://cache.nixos.org` as the only cache, so later jobs of any project compiled what `cache.slopkit.dev` already had. The settings and the job token now live in a file of the job (`NIX_USER_CONF_FILES`), the caches are the host's unless `NIX_CI_SUBSTITUTERS` is set, and a file left by an earlier Push job is deleted.

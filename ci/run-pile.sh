@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Entrypoint for a Check in Pile, `run-pile.sh deploy` or `run-pile.sh stop`:
+# Entrypoint for a Check in Pile, `run-pile.sh deploy`, `sleep` or `stop`:
 # the GitLab jobs' scripts, with what a shell runner has there set up first.
 # See .pile/shared/ and "Deploying from Pile" in docs/guide.md.
 #
@@ -37,8 +37,8 @@ for name in DEPLOY_KUBECONFIG ${PUSH_SECRET_FILES:-}; do
   fi
 done
 
-# deploy.sh takes the first for production and the second for a preview. A Check
-# cannot reach Push's provisioner, which listens on the cluster's host.
+# deploy.sh takes the first for production and the second for a preview. Without
+# a kubeconfig a preview's key comes from the provisioner at PUSH_PROVISION_URL.
 export PUSH_DEPLOY_KUBECONFIG="${DEPLOY_KUBECONFIG:-}" PUSH_PREVIEW_KUBECONFIG="${DEPLOY_KUBECONFIG:-}"
 
 case "${1:-}" in
@@ -55,9 +55,10 @@ case "${1:-}" in
     bash "$ci_dir/run-wait.sh"
     exit "$rc"
     ;;
+  sleep) PUSH_PREVIEW_SLEEP=1 exec bash "$ci_dir/run-stop-preview.sh" ;;
   stop) exec bash "$ci_dir/run-stop-preview.sh" ;;
   *)
-    echo "Usage: run-pile.sh deploy|stop" >&2
+    echo "Usage: run-pile.sh deploy|sleep|stop" >&2
     exit 2
     ;;
 esac

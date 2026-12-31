@@ -17,8 +17,16 @@ about = "Name of the environment. It has to begin with `review/`, and one reposi
 default = "review/{branch}"
 
 [input.kubeconfig]
-about = "Secret with the kubeconfig of the cluster. Its profile is `default`, so code of every Thread can read it: give it an account that may do no more than previews need"
+about = "Secret with the kubeconfig of the cluster. Its profile is `default`, so code of every Thread can read it: give it an account that may do no more than previews need. Empty where `provision_url` is set"
 default = "DEPLOY_KUBECONFIG"
+
+[input.provision_url]
+about = "Address of the cluster's provisioner, as the Check reaches it. It makes the previews and hands out a key for each, for the secret PUSH_PROVISION_TOKEN, which has to be among `secrets`"
+default = ""
+
+[input.features]
+about = "Further features the Machine has to have, such as one that only Machines with a way to the provisioner have"
+default = []
 
 [input.secrets]
 about = "Further secrets that the app needs, such as the names behind `variables.NAME` in deploy.nix. Their profile is `default`, so code of every Thread can read them"
@@ -32,24 +40,31 @@ default = ""
 needs = ["{{input.after}}"]
 when = ["thread"]
 shell = { nix = ["kubectl", "jq", "curl", "openssh", "buildah", "rclone"] }
-machine = { features = ["nix-build", "image-build"] }
+machine = { features = ["nix-build", "image-build", "{{input.features}}"] }
 secrets = ["{{input.kubeconfig}}", "{{input.secrets}}"]
 reads = ["{{input.push}}"]
 timeout = "1h"
-env = { DEPLOY_NIX = "{{input.deploy_nix}}", PUSH_ROOT_DOMAIN = "{{input.root_domain}}" }
+env = { DEPLOY_NIX = "{{input.deploy_nix}}", PUSH_ROOT_DOMAIN = "{{input.root_domain}}", PUSH_PROVISION_URL = "{{input.provision_url}}" }
 run = '''
 push="$(mktemp -d)/push"
 git clone --quiet "$PILE_URL/$PILE_ORG/{{input.push}}.git" "$push"
 git -C "$push" -c advice.detachedHead=false checkout --quiet "{{use.version}}"
-DEPLOY_KUBECONFIG="${{input.kubeconfig}}" bash "$push/ci/run-pile.sh" deploy
+DEPLOY_KUBECONFIG="$(printenv "{{input.kubeconfig}}" || true)" bash "$push/ci/run-pile.sh" deploy
 '''
 
 # The deploy itself tells the address, because Push makes the name.
 [check.preview.environment]
 name = "{{input.environment}}"
+# When nobody looks at it for a while. Its data stays until the Thread settles.
+sleep = '''
+push="$(mktemp -d)/push"
+git clone --quiet "$PILE_URL/$PILE_ORG/{{input.push}}.git" "$push"
+git -C "$push" -c advice.detachedHead=false checkout --quiet "{{use.version}}"
+DEPLOY_KUBECONFIG="$(printenv "{{input.kubeconfig}}" || true)" bash "$push/ci/run-pile.sh" sleep
+'''
 stop = '''
 push="$(mktemp -d)/push"
 git clone --quiet "$PILE_URL/$PILE_ORG/{{input.push}}.git" "$push"
 git -C "$push" -c advice.detachedHead=false checkout --quiet "{{use.version}}"
-DEPLOY_KUBECONFIG="${{input.kubeconfig}}" bash "$push/ci/run-pile.sh" stop
+DEPLOY_KUBECONFIG="$(printenv "{{input.kubeconfig}}" || true)" bash "$push/ci/run-pile.sh" stop
 '''

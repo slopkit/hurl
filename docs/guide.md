@@ -79,7 +79,7 @@ The `deploy` job waits for the same rollout before it
 [removes what left `deploy.nix`](#removing-what-left-deploynix), and stays green
 when that rollout is not ready: `wait` is the job that fails.
 
-Production deploys run on the default branch. Merge requests get a preview at `<app>-rev-<slug>.<rootDomain>`. Stopping the GitLab environment empties preview S3 buckets (static sites and `objectStorage`), then deletes the preview resources, which drops a preview's database. The s3-operator then deletes the empty Garage bucket and its key. Production buckets and databases stay deletion-protected.
+Production deploys run on the default branch. Merge requests get a preview at `<app>-rev-<slug>.<rootDomain>`. Stopping the GitLab environment empties preview S3 buckets (static sites and `objectStorage`), then deletes the preview resources, which drops a preview's database and its [copies of live data](#previews-with-live-data). The s3-operator then deletes the empty Garage bucket and its key. Production buckets and databases stay deletion-protected.
 
 ### Removing what left deploy.nix
 
@@ -254,6 +254,55 @@ envFrom. Pods start once the operators have written the Secrets. Override
 `postgres.instance`, `objectStorage.instance` or `objectStorage.bucket` when
 the cluster names differ. `apps/example-data` reads and writes both.
 
+### Previews with live data
+
+A preview starts empty. With `previewData = "copy"` it starts with a copy of the
+live Postgres database (`postgres`) and of the live volumes (`storage`):
+
+```nix
+{
+  app = {
+    name = "my-app";
+    type = "dockerfile";
+    postgres.enable = true;
+    previewData = "copy";
+  };
+}
+```
+
+**The copy is complete.** Whoever can run code in a preview can read every user's
+data and every secret the app keeps in its database or on its volume, and the
+copied accounts and sessions work on the live app too. Set it only where everybody
+who can push may see all of that.
+
+- Only what the default branch has deployed counts: that deploy leaves a ConfigMap
+  `push-preview-data` in the app's namespace, and the provisioner asks for it. A
+  branch that sets `previewData` itself gets no copy. So the first preview with live
+  data comes after the setting has been deployed.
+- A preview keeps its copy, and what is changed in it, through every deploy, until it
+  is removed. A deploy with `PUSH_FRESH_DATA=1` (in GitLab a variable of the job
+  `deploy_review`; in Pile the button "Fresh copy") puts a new copy in its place. When
+  that copy cannot be made, the preview keeps what it had.
+- A preview from before the setting has data of its own and keeps that until somebody
+  asks for a fresh copy.
+- Files in `objectStorage` are not copied. Rows that point to them have none in the
+  preview.
+- The preview runs next to the live app with the same data: what it does by itself,
+  such as sending mail or calling another service, it does with real addresses. Give it
+  test keys through `variables.NAME`.
+
+**What it costs.** Postgres cannot clone a database that is in use, so the provisioner
+keeps one prepared copy for each app (`push-copy-<app>`), made with `pg_dump` and at
+most a day old, and clones that. On btrfs and XFS a clone, and the copy of a volume,
+shares its blocks with the original: it takes seconds and no space until something
+changes. On other file systems, such as ext4, each preview is a full copy. The prepared
+copy goes with the app's last preview. SQLite databases on a volume are copied whole
+while the app writes to them; its writes wait for as long as one file takes.
+
+Needs the provisioner (`PUSH_PROVISION_URL`). It brings Postgres programs of its own
+(`push.provision.postgresqlPackage`, version 18), which must not be older than the
+server. Clones need a server of version 18 or newer; an older one makes full copies.
+
 ### Deploy credentials and provisioning
 
 A deploy, wait or stop-preview job authenticates with a ServiceAccount scoped
@@ -386,6 +435,10 @@ A Thread's preview is at `https://<app>-rev-<name>.<root_domain>`. The name come
 from the Thread's branch, and the address is shown at the Thread. When the Thread
 settles, the preview is removed as `stop_review` does it on GitLab.
 
+When nobody looks at a preview for a while, Pile lets it sleep: its processes stop and
+its database, volumes and buckets stay. It wakes with the same data. This needs a Pile
+that knows `sleep` in an environment; an older one refuses the file.
+
 The preview clones Push's repository while it runs. A person who pushes needs
 the right to read it. An agent's token reaches only the repositories of its
 Thread, so Push's repository has to allow it, on its default branch in
@@ -415,11 +468,29 @@ DEPLOY_KUBECONFIG = { description = "Kubeconfig for production" }
 ```
 
 The Machine has to offer `nix-build` and `image-build`. When the cluster's API has
-a private address, name it in the Machine's `allow_networks`: Checks do not reach
-inner networks otherwise. Nothing else in the cluster has to be reachable.
+a private address, or runs on the Machine itself, name it with its port in the
+Machine's `allow_addresses`: Checks do not reach it otherwise. Nothing else in the
+cluster has to be reachable.
 
-A Check cannot reach the provisioner, which listens on the cluster's host. The
-account for previews therefore makes and removes their namespaces itself.
+**Previews without an account of their own.** The account in `default` has to make
+and remove namespaces, which few accounts may do for one app only. The
+[provisioner](#deploy-credentials-and-provisioning) does it instead, and gives the
+Check a key for the one preview, where a Machine can reach it:
+
+```toml
+[use.push]
+from = "push"
+version = "1.3.0"
+file = "preview"
+with = { root_domain = "example.com", kubeconfig = "", provision_url = "http://10.254.0.1:7878", features = ["push"], secrets = ["PUSH_PROVISION_TOKEN"] }
+```
+
+`PUSH_PROVISION_TOKEN` is the app's token, in the profile `default`. The provisioner
+listens on the cluster's host, on 127.0.0.1, which no Check reaches. The Machine has
+to be that host. Give it a second address that only the host itself has, forward it to
+the provisioner, name it in the Machine's `allow_addresses`, and give the Machine a
+word in `features` that the Check asks for. `push.provision.apiServer` has to be an
+address that Checks reach, too: it goes into the keys.
 
 **Apps with secrets of their own.** Name the secrets that the app reads through
 `variables.NAME` in `deploy.nix` in `secrets`, and those of a private image as
