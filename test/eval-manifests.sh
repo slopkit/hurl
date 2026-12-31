@@ -72,6 +72,7 @@ STATIC="$(eval_objects "$ROOT/apps/example-static/deploy.nix")"
 assert_contains "static S3Bucket" "$STATIC" '"kind":"S3Bucket"'
 assert_contains "static bucket uses garage" "$STATIC" '"instance":"garage"'
 assert_contains "static bucket enables website" "$STATIC" '"website":true'
+assert_contains "static bucket's key may set the error page" "$STATIC" '"permissions":{"owner":true,"read":true,"write":true}'
 assert_contains "static production bucket is deletion-protected" "$STATIC" '"deletionProtected":true'
 assert_contains "static ingress lives in the app namespace" "$STATIC" '"namespace":"example-static"'
 assert_contains "static ingress uses the in-namespace garage service" "$STATIC" '"name":"garage"'

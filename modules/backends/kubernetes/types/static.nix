@@ -73,6 +73,12 @@ in
           secretName = "${app.name}-s3";
           deletionProtected = !app.preview;
           website = true;
+          # `owner` lets the deploy name the site's /404.html as the error page.
+          permissions = {
+            read = true;
+            write = true;
+            owner = true;
+          };
         };
       };
 

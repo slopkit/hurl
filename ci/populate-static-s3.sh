@@ -146,6 +146,28 @@ static_s3_disconnect() {
   STATIC_S3_FORWARD=""
 }
 
+# Makes /404.html of the site what visitors see at an address that does not
+# exist, instead of Garage's own few words. A site without one keeps those.
+# The bucket's key needs `owner` for this. A bucket from before Push asked for it
+# gets it from the s3-operator moments after the deploy applied the S3Bucket,
+# hence the tries. Never fails a deploy: the pages are up already.
+static_s3_error_page() {
+  local endpoint="$1" bucket="$2" region="$3" access="$4" secret_key="$5"
+  local tries="${PUSH_ERROR_PAGE_TRIES:-10}" i code=""
+  local body='<WebsiteConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IndexDocument><Suffix>index.html</Suffix></IndexDocument><ErrorDocument><Key>404.html</Key></ErrorDocument></WebsiteConfiguration>'
+  for i in $(seq 1 "$tries"); do
+    # The key goes in through stdin: arguments are open to every process.
+    code="$(printf 'user = "%s:%s"\n' "$access" "$secret_key" | curl -sS -K - -o /dev/null -w '%{http_code}' --max-time 30 \
+      --aws-sigv4 "aws:amz:${region}:s3" -X PUT -H 'Content-Type: application/xml' --data-binary "$body" "${endpoint}/${bucket}?website")" || true
+    if [[ "$code" == 2?? ]]; then
+      echo "  /404.html answers for addresses that do not exist"
+      return 0
+    fi
+    [ "$i" -eq "$tries" ] || sleep 3
+  done
+  echo "WARNING: could not make /404.html the error page (HTTP ${code:-none}); visitors see Garage's own" >&2
+}
+
 static_s3_try_direct() {
   local namespace="$1" secret="$2" app_dir="$3" paths_json="$4"
   local json endpoint bucket region access secret_key stage relpath src parent
@@ -199,7 +221,10 @@ static_s3_try_direct() {
     static_s3_rclone copy "$stage/_astro" "dst:${bucket}/_astro" --s3-endpoint "$endpoint" \
       --ignore-times --header-upload "Cache-Control: public, max-age=31536000, immutable" || return 1
   fi
-  static_s3_rclone copy "$stage" "dst:${bucket}" --s3-endpoint "$endpoint" --exclude "/_astro/**"
+  static_s3_rclone copy "$stage" "dst:${bucket}" --s3-endpoint "$endpoint" --exclude "/_astro/**" || return 1
+  if [ -f "$stage/404.html" ] && command -v curl >/dev/null 2>&1; then
+    static_s3_error_page "$endpoint" "$bucket" "$region" "$access" "$secret_key"
+  fi
 }
 
 static_s3_purge_bucket() {

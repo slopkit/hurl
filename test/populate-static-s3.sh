@@ -107,8 +107,17 @@ if [ "\${RCLONE_FAIL:-}" = 1 ]; then
 fi
 exit 0
 EOF
-# The probe of the cluster's inside: reached, unless a test says otherwise.
-printf '#!/usr/bin/env bash\n[ "${UNREACHED:-}" != 1 ]\n' >"$WORKDIR/bin/curl"
+# The probe of the cluster's inside: reached, unless a test says otherwise. And
+# the request that sets the error page, which the key may make unless NO_OWNER.
+cat >"$WORKDIR/bin/curl" <<EOF
+#!/usr/bin/env bash
+if [[ " \$* " == *"?website"* ]]; then
+  echo "curl \$* stdin=\$(cat)" >>"$WORKDIR/logs/website"
+  if [ "\${NO_OWNER:-}" = 1 ]; then printf 403; else printf 200; fi
+  exit 0
+fi
+[ "\${UNREACHED:-}" != 1 ]
+EOF
 chmod +x "$WORKDIR/bin/nix" "$WORKDIR/bin/kubectl" "$WORKDIR/bin/rclone" "$WORKDIR/bin/curl"
 
 export PATH="$WORKDIR/bin:$PATH"
@@ -204,5 +213,18 @@ rm -rf "$WORKDIR/pod"
 RCLONE_FAIL=1 populate_static_s3 "example-static" "example-static" "$WORKDIR/app" "$PATHS_JSON"
 assert_eq "a site without /_astro is one copy on both paths" \
   "$(copies)" "$rest_copy"$'\n'"$rest_copy"
+
+[ ! -f "$WORKDIR/logs/website" ] || fail "a site without 404.html changed the bucket's website"
+printf 'not here\n' >"$WORKDIR/app/404.html"
+populate_static_s3 "example-static" "example-static" "$WORKDIR/app" '["404.html","index.html"]' >/dev/null
+grep -q '<ErrorDocument><Key>404.html</Key></ErrorDocument>.* http://10.43.0.10:3900/bucket?website stdin=user = "gk:sk"$' "$WORKDIR/logs/website" \
+  || fail "404.html did not become the error page: $(cat "$WORKDIR/logs/website")"
+if sed 's/ stdin=.*//' "$WORKDIR/logs/website" | grep -q 'gk:sk'; then fail "the key is in curl's arguments"; fi
+echo "ok: 404.html becomes the error page"
+rm "$WORKDIR/logs/website"
+said="$(NO_OWNER=1 PUSH_ERROR_PAGE_TRIES=1 populate_static_s3 "example-static" "example-static" "$WORKDIR/app" '["404.html","index.html"]' 2>&1)" \
+  || fail "a key without owner must not fail the deploy"
+[[ "$said" == *"WARNING: could not make /404.html the error page (HTTP 403)"* ]] || fail "a refused error page is not named"
+echo "ok: a refused error page is a warning"
 
 echo "All static S3 upload tests passed."
