@@ -128,6 +128,12 @@ let
       type = evaluated.type or "dockerfile";
       env = (evaluated.env or { }) // componentEnv;
       components = evaluated.components or { };
+      # Tells whether anything but files is different (ci/lib/preview-files.sh).
+      filesSetup =
+        if lib.any (component: component.previewFiles or null != null) (lib.attrValues (evaluated.components or { })) then
+          builtins.hashString "sha256" (builtins.toJSON evaluated)
+        else
+          "";
       dockerfile = (evaluated.build or { }).dockerfile or "Dockerfile";
       staticPaths = evaluated.staticPaths or [ ];
       staticRoot = evaluated.staticRoot or "";

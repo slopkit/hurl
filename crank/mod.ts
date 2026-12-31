@@ -8,7 +8,7 @@ import { define, nix, sh, ui, z, type Command, type Secret, type Shell } from "j
 import { preview as previewed } from "jsr:@slopkit/crank@^0.1/pile";
 
 const VERSION = "5e1f22819a757e4af10d6df1fa3978a345d631f6";
-const shell: Shell = nix("kubectl", "jq", "curl", "openssh", "buildah", "rclone");
+const shell: Shell = nix("kubectl", "jq", "curl", "openssh", "buildah", "rclone", "zstd");
 const has = ["nix-build", "image-build"] as const;
 
 interface Where { readonly domain: string; readonly manifest: string; readonly push: string; readonly provisioner?: string | undefined; readonly files: readonly string[] }

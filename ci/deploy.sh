@@ -52,6 +52,8 @@ _DEPLOY_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_DEPLOY_SCRIPT_DIR/lib/deploy-credentials.sh"
 # shellcheck source=lib/preview-data.sh
 . "$_DEPLOY_SCRIPT_DIR/lib/preview-data.sh"
+# shellcheck source=lib/preview-files.sh
+. "$_DEPLOY_SCRIPT_DIR/lib/preview-files.sh"
 
 # Job YAML rules are a convenience a consumer can override; enforce the branch
 # here, before app evaluation, registry login, build, upload, or any cluster call.
@@ -242,6 +244,22 @@ export KUBECONFIG
 
 echo "=== Deploying $APP_NAME ($APP_TYPE) ==="
 echo "  credential: scoped kubeconfig for namespace $APP_NAME"
+
+# The pod is there as deploy.nix wants it, and only its files are new. Not when
+# somebody asks for new data, for which the app has to stop.
+files_setup="$(push_files_setup)"
+if ! ci_fresh_data && push_files_ready "$files_setup"; then
+  if [ "${PREVIEW_DATA:-empty}" = "copy" ]; then
+    push_copy_preview_data "$BASE_APP_NAME" "$APP_NAME" || exit 1
+  fi
+  push_files_send || exit 1
+  write_preview_dotenv
+  # Nothing is left for run-wait.sh, which would read deploy.nix once more.
+  if [ -n "${PUSH_IS_UP:-}" ]; then : >"$PUSH_IS_UP"; fi
+  echo ""
+  echo "=== Deployment complete: $APP_NAME (only its files) ==="
+  exit 0
+fi
 maybe_login_container_registry
 
 CONTENT_REVISION="$(ci_commit_short)"
@@ -269,6 +287,7 @@ if [ "$APP_TYPE" = "dockerfile" ]; then
 
   if [ "$(jq 'length' <<<"$COMPONENTS_JSON")" -gt 0 ]; then
     while read -r name; do
+      if push_files_components | grep -qxF -- "$name"; then continue; fi
       dockerfile="$(jq -r --arg n "$name" '.[$n].dockerfile // empty' <<<"$COMPONENTS_JSON")"
       [ -n "$dockerfile" ] || continue
       component_image="$REGISTRY/$APP_NAME/$name:$COMMIT"
@@ -370,6 +389,10 @@ echo "--- Applying manifests with the app-scoped credential ---"
 ensure_registry_pull_secret
 apply_manifests
 finish_static_deploy
+if [ -n "$(push_files_components)" ]; then
+  push_files_send || exit 1
+  push_files_done "$files_setup" || exit 1
+fi
 write_preview_dotenv
 refresh_vm_welcome
 # The deploy has succeeded by now. A prune that failed does not make it red: the

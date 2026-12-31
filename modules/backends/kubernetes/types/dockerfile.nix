@@ -82,8 +82,17 @@ in {
           };
         };
 
+      # A preview that gets its files while it runs (ci/lib/preview-files.sh).
+      filesFor = component: if app.preview then component.previewFiles or null else null;
+      withFiles = lib.filterAttrs (_: component: filesFor component != null) effectiveComponents;
+      inPod = {
+        "hold.sh" = builtins.readFile ../in-pod/hold.sh;
+        "take.sh" = builtins.readFile ../in-pod/take.sh;
+      };
+
       mkDeployment = {
         name,
+        files,
         image,
         port,
         extraPorts,
@@ -110,7 +119,10 @@ in {
           };
           selector.matchLabels.app = name;
           template = {
-            metadata.labels.app = name;
+            metadata = { labels.app = name; } // optionalAttrs (files != null) {
+              # Pods do not see a ConfigMap change, and these scripts run from the start.
+              annotations."push.slopkit.dev/in-pod" = builtins.hashString "sha256" (builtins.toJSON inPod);
+            };
             spec = {
               inherit terminationGracePeriodSeconds;
               imagePullSecrets = pullSecrets;
@@ -122,17 +134,36 @@ in {
                 inherit envFrom;
                 securityContext = lib.optionalAttrs privileged {
                   privileged = true;
+                } // optionalAttrs (files != null && files.user or null != null) {
+                  runAsUser = files.user;
                 };
                 volumeMounts = optional storageEnable {
                   name = "data";
                   mountPath = storagePath;
-                };
+                } ++ lib.optionals (files != null) [
+                  { name = "push"; mountPath = "/push"; }
+                  { name = "push-files"; mountPath = "/push-files"; }
+                ];
+              } // optionalAttrs (files != null) {
+                command = [ "sh" "/push/hold.sh" files.run ];
               } // containerResources cpu memory
-              // probesFor { inherit healthPath port; };
+              // probesFor { inherit healthPath port; }
+              // optionalAttrs (files != null && healthPath != null) {
+                # Somebody waits for it with each push.
+                readinessProbe = {
+                  httpGet = { path = healthPath; inherit port; };
+                  periodSeconds = 3;
+                  timeoutSeconds = 5;
+                  failureThreshold = 6;
+                };
+              };
               volumes = optional storageEnable {
                 name = "data";
                 persistentVolumeClaim.claimName = storageClaim;
-              };
+              } ++ lib.optionals (files != null) [
+                { name = "push"; configMap.name = "push-files"; }
+                { name = "push-files"; emptyDir = { }; }
+              ];
             } // lib.optionalAttrs (serviceAccountName != null) {
               inherit serviceAccountName;
             };
@@ -162,7 +193,8 @@ in {
       kubernetes.resources.deployments = lib.mapAttrs (name: component:
         mkDeployment {
           inherit name;
-          image = componentImage name component;
+          files = filesFor component;
+          image = if filesFor component != null then component.previewFiles.image else componentImage name component;
           port = component.port;
           extraPorts = component.extraPorts or [ ];
           strategy = strategyFor component;
@@ -187,6 +219,13 @@ in {
             else app.serviceAccountName;
         }
       ) effectiveComponents;
+
+      kubernetes.resources.configMaps = mkIf (withFiles != { }) {
+        push-files = {
+          metadata.namespace = app.name;
+          data = inPod;
+        };
+      };
 
       kubernetes.resources.persistentVolumeClaims = lib.mapAttrs' (name: component: {
         name = "${name}-data";

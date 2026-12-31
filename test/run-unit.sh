@@ -23,6 +23,7 @@ tests=(
   test/provision-server.sh
   test/new-apps.sh
   test/preview-data.sh
+  test/preview-files.sh
   test/populate-static-s3.sh
   test/static-build.sh
   test/validate-deploy-env.sh

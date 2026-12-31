@@ -1,6 +1,6 @@
 {
   "name": "@slopkit/push",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "license": "EUPL-1.2",
   "exports": "./mod.ts"
 }
