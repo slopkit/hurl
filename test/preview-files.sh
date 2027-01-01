@@ -48,7 +48,7 @@ assert_eq "and has no scripts" "$(jq '[.[] | select(.kind == "ConfigMap")] | len
 . "$ROOT/ci/lib/ci-env.sh"
 . "$ROOT/ci/preview.sh"
 . "$ROOT/ci/lib/preview-files.sh"
-export PUSH_PREVIEW=1 APP_NAME=shop-rev-fix DEPLOY_ROOT_DOMAIN=example.com PUSH_FLAKE="$ROOT" APP_DIR="$WORKDIR/app"
+export PUSH_PREVIEW=1 APP_NAME=shop-rev-fix DEPLOY_ROOT_DOMAIN=example.com PUSH_FLAKE="$ROOT" APP_DIR="$WORKDIR/app" DEPLOY_NIX_ABS="$WORKDIR/app/deploy.nix"
 listed() { COLOUR="$1" nix eval --impure --json --expr "(import \"$ROOT/lib/normalize-deploy.nix\" { lib = (builtins.getFlake \"$ROOT\").inputs.nixpkgs.lib; }).listDeployApp \"$WORKDIR/app/deploy.nix\""; }
 app="$(listed red)"
 COMPONENTS_JSON="$(jq -c .components <<<"$app")" FILES_SETUP="$(jq -r .filesSetup <<<"$app")"
@@ -58,8 +58,20 @@ assert_eq "the same deploy.nix is the same setup" "$(push_files_setup)" "$red"
 FILES_SETUP="$(listed blue | jq -r .filesSetup)"
 [ "$(push_files_setup)" != "$red" ] || fail "another variable is another setup"
 echo "ok: another variable is another setup"
+FILES_SETUP="$(listed red | jq -r .filesSetup)"
+cp "$DEPLOY_NIX_ABS" "$WORKDIR/deploy.nix.was"
+echo "# only for a preview's name" >>"$DEPLOY_NIX_ABS"
+[ "$(push_files_setup)" != "$red" ] || fail "another deploy.nix is another setup"
+echo "ok: another deploy.nix is another setup, whatever Push read from it"
+mv "$WORKDIR/deploy.nix.was" "$DEPLOY_NIX_ABS"
 assert_eq "a component that is built has no setup" "$(COMPONENTS_JSON='{"web":{"previewFiles":{}},"api":{"dockerfile":"Dockerfile"}}' push_files_setup)" ""
 assert_eq "production gets no files" "$(PUSH_PREVIEW='' push_files_components)" ""
+
+# --- What is sent ---
+mkdir -p "$WORKDIR/whole/.git" "$WORKDIR/whole/src"
+touch "$WORKDIR/whole/"{.git/HEAD,.gitignore,src/a}
+_push_files_tar "$WORKDIR/whole" "$WORKDIR/whole.tar"
+assert_eq "a repository is sent without git's files" "$(tar -tf "$WORKDIR/whole.tar" | tr '\n' ' ')" "./ ./.gitignore ./src/ ./src/a "
 
 # --- Sending them ---
 # One pod per Deployment; $WORKDIR/pod is its /push-files.

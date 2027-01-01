@@ -351,7 +351,8 @@ components.web = {
 The first deploy of a preview starts `image`. Each deploy sends it `from` and starts
 `run` again, in the same pod and with the same database and volumes. When only files
 are new, Push skips everything else. Push does not know what the app is written in:
-make `from` before the deploy, in a step or job that keeps what it compiled.
+make `from` before the deploy, in a step or job that keeps what it compiled. With
+nothing to compile, `from = "."` sends the repository without `.git`.
 
 - A version that does not answer at `healthPath` fails the deploy, which then shows
   what the app said. Push asks with the image's `curl` or `wget`; without them, the
