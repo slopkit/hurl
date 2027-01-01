@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- `push.provision.previews`: a port of the provisioner that answers only what previews need and refuses `privilegedApps`. With HTTPS before it, any Machine can put up previews, not only the cluster's host. See [Previews without an account of their own](docs/guide.md#deploying-from-pile).
 - An app whose old pod stops before the new one starts (`deploy.strategy = "recreate"`, which every single-replica app with storage has) gets its new image while the old pod still serves. It is away for the restart only, no longer for the download. An image that cannot be downloaded ends the deploy before anything is stopped. Apps need no change. See [How long an app is away](docs/guide.md#how-long-an-app-is-away).
 - `components.<name>.readiness`: when a new pod is first asked at `healthPath` (`initialDelaySeconds`, 5 by default) and how often after that (`periodSeconds`, 10).
 - `components.<name>.previewFiles`: a preview runs an image that exists, and each deploy sends it a folder and starts the app again in the same pod. Nothing is built, pushed or pulled as an image, and a deploy with only new files skips the rest. It works for any language. See [Previews without an image](docs/guide.md#previews-without-an-image).

@@ -21,6 +21,11 @@ Configuration (environment):
   PUSH_PROVISION_NEW_APPS     JSON file that opens a second port, where a server
                               such as Pile makes new apps (new_apps.py). Needs
                               PyJWT with cryptography. Off without it.
+  PUSH_PROVISION_PREVIEWS_PORT  opens one more port that answers only what previews
+                              need, for a proxy on the internet. Off without it.
+  PUSH_PROVISION_PREVIEWS_HOST  its listen address (default 127.0.0.1)
+  PUSH_PRIVILEGED_APPS        apps whose pods may be privileged. That port refuses
+                              them
 """
 
 import hmac
@@ -40,6 +45,7 @@ HELPER = os.environ.get(
 )
 MAX_JSON_BYTES = 64 * 1024
 MAX_UPLOAD_BYTES = int(os.environ.get("PUSH_PROVISION_MAX_UPLOAD", 4 * 1024**3))
+PREVIEW_PATHS = ("/v1/preview/ensure", "/v1/preview/credential", "/v1/preview/data", "/v1/preview/remove")
 PREVIEW_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?-rev-[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
 
 
@@ -178,9 +184,9 @@ class Handler(BaseHTTPRequestHandler):
         if not header.startswith("Bearer "):
             self.fail(401, "missing bearer token")
             return None
-        token = header[len("Bearer ") :].strip()
+        token = header[len("Bearer ") :].strip().encode()
         for expected, identity in identities().items():
-            if hmac.compare_digest(token, expected):
+            if hmac.compare_digest(token, expected.encode()):
                 return identity
         self.fail(401, "invalid provisioning token")
         return None
@@ -244,7 +250,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         app = identity["app"]
 
-        if self.path in ("/v1/preview/ensure", "/v1/preview/credential", "/v1/preview/data", "/v1/preview/remove"):
+        if self.path in PREVIEW_PATHS:
             self.handle_preview(app, self.path.rsplit("/", 1)[-1])
             return
         if self.path == "/v1/images/pull":
@@ -381,6 +387,37 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, {"issue": out})
 
 
+class PreviewsHandler(Handler):
+    """What a proxy may pass on from the internet: previews, and nothing else."""
+
+    # Nobody who is slower than this with a request makes previews.
+    timeout = 30
+
+    def end_headers(self):
+        # A refused request's body is never read. On a connection that the proxy
+        # uses again it would count as somebody's next request.
+        self.send_header("Connection", "close")
+        super().end_headers()
+
+    def do_POST(self):
+        if self.path not in PREVIEW_PATHS:
+            self.fail(404, "not found")
+            return
+        identity = self.authenticate()
+        if identity is None:
+            return
+        if identity["app"] in os.environ.get("PUSH_PRIVILEGED_APPS", "").split():
+            self.fail(403, "previews of a privileged app are made on the cluster's host only")
+            return
+        self.handle_preview(identity["app"], self.path.rsplit("/", 1)[-1])
+
+
+def serve_beside(host, port, handler, what):
+    server = ThreadingHTTPServer((host, port), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    sys.stderr.write(f"{what} on {host}:{port}\n")
+
+
 def serve_new_apps(path):
     global NEW_APPS
     import new_apps
@@ -388,14 +425,15 @@ def serve_new_apps(path):
     with open(path, encoding="utf-8") as handle:
         config = json.load(handle)
     NEW_APPS = new_apps.NewApps(config, {identity["app"] for identity in TOKENS.values()}, run_helper)
-    server = ThreadingHTTPServer((config["host"], config["port"]), new_apps.handler(Handler, NEW_APPS))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    sys.stderr.write(f"new apps on {config['host']}:{config['port']}\n")
+    serve_beside(config["host"], config["port"], new_apps.handler(Handler, NEW_APPS), "new apps")
 
 
 def main():
     if os.environ.get("PUSH_PROVISION_NEW_APPS"):
         serve_new_apps(os.environ["PUSH_PROVISION_NEW_APPS"])
+    if os.environ.get("PUSH_PROVISION_PREVIEWS_PORT"):
+        previews_host = os.environ.get("PUSH_PROVISION_PREVIEWS_HOST", "127.0.0.1")
+        serve_beside(previews_host, int(os.environ["PUSH_PROVISION_PREVIEWS_PORT"]), PreviewsHandler, "previews")
     host = os.environ.get("PUSH_PROVISION_HOST", "127.0.0.1")
     port = int(os.environ.get("PUSH_PROVISION_PORT", "7878"))
     server = ThreadingHTTPServer((host, port), Handler)

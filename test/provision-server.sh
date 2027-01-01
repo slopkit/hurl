@@ -25,7 +25,8 @@ trap cleanup EXIT
 cat >"$workdir/tokens.json" <<'EOF'
 {
   "example": {"token": "token-example-123456", "registry": "registry.example/push"},
-  "other": {"token": "token-other-123456", "registry": "registry.example/other"}
+  "other": {"token": "token-other-123456", "registry": "registry.example/other"},
+  "root": {"token": "token-root-123456", "registry": "registry.example/root"}
 }
 EOF
 cat >"$workdir/helper.sh" <<'EOF'
@@ -78,15 +79,15 @@ else
 fi
 [ -x "$PYTHON" ] || [ -n "$(command -v "$PYTHON" 2>/dev/null || true)" ] || fail "python3 is required (or nixpkgs#python3 via nix)"
 
-# Pick a free port.
-port="$("$PYTHON" - <<'PY'
+# Pick two free ports.
+read -r port previews_port < <("$PYTHON" - <<'PY'
 import socket
-s = socket.socket()
-s.bind(("127.0.0.1", 0))
-print(s.getsockname()[1])
-s.close()
+a, b = socket.socket(), socket.socket()
+for s in (a, b):
+    s.bind(("127.0.0.1", 0))
+print(a.getsockname()[1], b.getsockname()[1])
 PY
-)"
+)
 
 HELPER_LOG="$workdir/helper.log"
 export HELPER_LOG
@@ -95,6 +96,8 @@ PUSH_PROVISION_TOKENS_FILE="$workdir/tokens.json" \
 PUSH_PROVISION_HELPER="$workdir/helper.sh" \
 PUSH_PROVISION_HOST=127.0.0.1 \
 PUSH_PROVISION_PORT="$port" \
+PUSH_PROVISION_PREVIEWS_PORT="$previews_port" \
+PUSH_PRIVILEGED_APPS="root more" \
 PUSH_PROVISION_MAX_UPLOAD=1048576 \
 "$PYTHON" "$SERVER" >"$workdir/server.out" 2>"$workdir/server.err" &
 server_pid=$!
@@ -164,6 +167,32 @@ code="$(api token-example-123456 /v1/welcome/refresh '{"app":"example"}')"
 [ "$code" = "200" ] || fail "welcome refresh should succeed, got $code"
 jq -e '.issue | contains("Deployed apps")' "$workdir/body" >/dev/null || fail "welcome refresh should return the issue"
 echo "ok: welcome refresh returns the banner"
+
+# The port for a proxy on the internet knows previews and nothing else.
+public() {
+  local token="$1" path="$2" body="$3"
+  curl -sS -D "$workdir/headers" -o "$workdir/body" -w '%{http_code}' -X POST \
+    -H "Authorization: Bearer ${token}" -H 'Content-Type: application/json' \
+    --data "$body" "http://127.0.0.1:${previews_port}${path}"
+}
+
+: >"$workdir/helper.log"
+for path in /v1/images/pull /v1/images/import /v1/welcome/refresh /v1/apps /v1/preview/other /; do
+  code="$(public token-example-123456 "$path" '{"app":"example","image":"x","platform":"linux/amd64"}')"
+  [ "$code" = "404" ] || fail "$path should be 404 on the port for previews, got $code"
+done
+[ "$(public wrong-token /v1/preview/ensure '{"app":"example","preview":"example-rev-a"}')" = "401" ] || fail "an invalid token should be 401 on the port for previews"
+grep -qi '^connection: close' "$workdir/headers" || fail "a refused request should end its connection: its body is not read"
+[ "$(public 'tökén' /v1/preview/ensure '{"app":"example","preview":"example-rev-a"}')" = "401" ] || fail "a token that is not ASCII should be 401"
+[ "$(public token-example-123456 /v1/preview/ensure '{"app":"example","preview":"other-rev-a"}')" = "400" ] || fail "another app's preview should be 400 on the port for previews"
+[ "$(public token-root-123456 /v1/preview/ensure '{"app":"root","preview":"root-rev-a"}')" = "403" ] || fail "a privileged app should be 403 on the port for previews"
+[ ! -s "$workdir/helper.log" ] || fail "a refused request reached the helper: $(cat "$workdir/helper.log")"
+[ "$(api token-root-123456 /v1/preview/ensure '{"app":"root","preview":"root-rev-a"}')" = "200" ] || fail "a privileged app should still work on the first port"
+for path in ensure credential data remove; do
+  code="$(public token-example-123456 "/v1/preview/$path" '{"app":"example","preview":"example-rev-a"}')"
+  [ "$code" = "200" ] || fail "$path should succeed on the port for previews, got $code: $(cat "$workdir/body")"
+done
+echo "ok: the port for previews answers only those, and never for a privileged app"
 
 # Image uploads are checked against the token's app before reaching k3s.
 mkdir -p "$workdir/tar/example" "$workdir/tar/other"
