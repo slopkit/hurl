@@ -24,6 +24,7 @@ set -euo pipefail
 #   PUSH_FRESH_DATA=1  Replace a preview's data with a new copy of the live data
 #                      (app.previewData = "copy")
 #   PUSH_ROOT_DOMAIN  Ingress root domain (default: 127.0.0.1.nip.io for deploy@127.0.0.1)
+#   PUSH_PULL_TIMEOUT  Seconds to download an image before the old pod stops (default: 900)
 #   PUSH_PRUNE         off: do not delete what left deploy.nix; dry-run: only say what would go
 #
 # Exit code PUSH_PRUNE_FAILED_EXIT (75): the deploy is good, but deleting what
@@ -54,6 +55,8 @@ _DEPLOY_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_DEPLOY_SCRIPT_DIR/lib/preview-data.sh"
 # shellcheck source=lib/preview-files.sh
 . "$_DEPLOY_SCRIPT_DIR/lib/preview-files.sh"
+# shellcheck source=lib/pull-first.sh
+. "$_DEPLOY_SCRIPT_DIR/lib/pull-first.sh"
 
 # Job YAML rules are a convenience a consumer can override; enforce the branch
 # here, before app evaluation, registry login, build, upload, or any cluster call.
@@ -194,6 +197,9 @@ apply_manifests() {
   if kubectl auth can-i get clusterissuers.cert-manager.io >/dev/null 2>&1; then
     warn_missing_issuer_zones "$manifest"
   fi
+  # Before anything is applied: this is the last step that leaves the version
+  # before untouched.
+  pull_images_first "$manifest" || exit 1
   apply_k8s_manifests "$manifest"
 }
 

@@ -29,6 +29,10 @@ let
           };
           replicas = null;
           healthPath = null;
+          readiness = {
+            initialDelaySeconds = null;
+            periodSeconds = null;
+          };
           privileged = false;
           serviceAccountName = null;
           deploy = {
@@ -127,6 +131,9 @@ let
         ++ refuse (c.replicas != null && c.replicas != 1) (noVm "${at}.replicas")
         ++ refuse (c.serviceAccountName != null) (noVm "${at}.serviceAccountName")
         ++ refuse (c.resources.cpu != null || c.resources.memory != null) (noVm "${at}.resources")
+        ++ refuse (c.readiness.initialDelaySeconds != null || c.readiness.periodSeconds != null) (
+          noVm "${at}.readiness"
+        )
         ++ refuse (c.deploy.strategy == "rolling") (noVm "${at}.deploy.strategy = \"rolling\"")
         ++ refuse (c.prefix == [ ]) "${at}.prefix is empty"
       ) components

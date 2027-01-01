@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- An app whose old pod stops before the new one starts (`deploy.strategy = "recreate"`, which every single-replica app with storage has) gets its new image while the old pod still serves. It is away for the restart only, no longer for the download. An image that cannot be downloaded ends the deploy before anything is stopped. Apps need no change. See [How long an app is away](docs/guide.md#how-long-an-app-is-away).
+- `components.<name>.readiness`: when a new pod is first asked at `healthPath` (`initialDelaySeconds`, 5 by default) and how often after that (`periodSeconds`, 10).
 - `components.<name>.previewFiles`: a preview runs an image that exists, and each deploy sends it a folder and starts the app again in the same pod. Nothing is built, pushed or pulled as an image, and a deploy with only new files skips the rest. It works for any language. See [Previews without an image](docs/guide.md#previews-without-an-image).
 - Static apps with a `404.html` show it, with status 404, at every address that does not exist. Before, visitors saw the storage server's own error. The bucket's key gets the right `owner` for this. Sites need no change and get it with their next deploy.
 - `push.provision.newApps`: a server that signs its requests, such as Pile, makes the namespace, the deploy key and the provisioning token of a new app (`POST /v1/apps` at a port of its own). It never touches an app, a namespace or a host that exists. See [New apps from Pile](docs/guide.md#deploy-credentials-and-provisioning).

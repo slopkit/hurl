@@ -3,6 +3,8 @@
 let
   inherit (lib) mkIf optional optionalAttrs filterAttrs;
 
+  orElse = default: v: if v != null then v else default;
+
   containerResources = cpu: memory:
     optionalAttrs (cpu != null || memory != null) {
       resources = {
@@ -64,7 +66,7 @@ in {
       # event loop as a dead one, and a liveness kill is a SIGKILL with no
       # drain. Keep the window wide enough for a loaded process to answer and
       # require six consecutive misses, so only a wedged process recreates.
-      probesFor = { healthPath, port }:
+      probesFor = { healthPath, port, readiness }:
         lib.optionalAttrs (healthPath != null) {
           livenessProbe = {
             httpGet = { path = healthPath; inherit port; };
@@ -75,8 +77,8 @@ in {
           };
           readinessProbe = {
             httpGet = { path = healthPath; inherit port; };
-            initialDelaySeconds = 5;
-            periodSeconds = 10;
+            initialDelaySeconds = readiness.initialDelaySeconds;
+            periodSeconds = readiness.periodSeconds;
             timeoutSeconds = 5;
             failureThreshold = 6;
           };
@@ -106,6 +108,7 @@ in {
         storagePath,
         storageClaim,
         healthPath,
+        readiness,
         privileged,
         imagePullPolicy,
         serviceAccountName,
@@ -147,7 +150,7 @@ in {
               } // optionalAttrs (files != null) {
                 command = [ "sh" "/push/hold.sh" files.run ];
               } // containerResources cpu memory
-              // probesFor { inherit healthPath port; }
+              // probesFor { inherit healthPath port readiness; }
               // optionalAttrs (files != null && healthPath != null) {
                 # Somebody waits for it with each push.
                 readinessProbe = {
@@ -211,6 +214,10 @@ in {
           storagePath = component.storage.path;
           storageClaim = "${name}-data";
           healthPath = component.healthPath;
+          readiness = {
+            initialDelaySeconds = orElse 5 (component.readiness.initialDelaySeconds or null);
+            periodSeconds = orElse 10 (component.readiness.periodSeconds or null);
+          };
           privileged = component.privileged;
           imagePullPolicy = component.imagePullPolicy or "IfNotPresent";
           serviceAccountName =

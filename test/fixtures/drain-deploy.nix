@@ -9,6 +9,10 @@
       dockerfile = "Dockerfile";
       port = 80;
       healthPath = "/healthz";
+      readiness = {
+        initialDelaySeconds = 2;
+        periodSeconds = 5;
+      };
       storage.enable = true;
       storage.size = "20Gi";
       storage.path = "/data";
