@@ -594,15 +594,30 @@ and remove namespaces, which few accounts may do for one app only. The
 step a key for the one preview, where a Machine can reach it:
 
 ```ts
-look: preview({ domain: "example.com", provisioner: "http://10.254.0.1:7878", has: ["push"], env: [secrets.PUSH_PROVISION_TOKEN] }),
+look: preview({ domain: "example.com", provisioner: "https://provisioner.example.com", env: [secrets.PUSH_PROVISION_TOKEN] }),
 ```
 
 `PUSH_PROVISION_TOKEN` is the app's token, in the profile `default`. The provisioner
-listens on the cluster's host, on 127.0.0.1, which no step reaches. The Machine has
-to be that host. Give it a second address that only the host itself has, forward it to
-the provisioner, name it in the Machine's `allow_addresses`, and give the Machine a
-word in `features` that the step asks for in `has`. `push.provision.apiServer` has to
-be an address that steps reach, too: it goes into the keys.
+itself listens on 127.0.0.1 of the cluster's host, which no step reaches. What steps
+get is a port that knows previews only:
+
+```nix
+push.provision.previews.enable = true;   # 127.0.0.1:7880, see `host` and `port`
+push.provision.apiServer = "https://cluster.example.com:6443";   # goes into the keys
+```
+
+Lead a name with HTTPS to it, then any Machine can put up previews. Every request
+wants an app's token, and gets no further than previews of that app. The apps in
+`privilegedApps` are refused there, since whoever has such a token can become root on
+the host. Do not put a proxy before it that decrypts the traffic and passes it on
+without HTTPS, such as Cloudflare in the mode Flexible: the answers have keys in
+them. The step that copies live data waits for its answer as long as the copy takes.
+
+A cluster that nobody outside reaches keeps the first port (7878) instead. Then the
+Machine has to be the cluster's host: give that a second address that only the host
+itself has, forward it to the provisioner, name it in the Machine's
+`allow_addresses`, and give the Machine a word in `features` that the step asks for
+in `has`.
 
 **Apps with secrets of their own.** Name the secrets that the app reads through
 `variables.NAME` in `deploy.nix` in `env`, and those of a private image as well:

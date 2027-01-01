@@ -127,6 +127,22 @@ in
       description = "app->registry project prefix (e.g. registry.example/slopkit/roast) whose image tars the app may import.";
     };
 
+    previews = {
+      enable = lib.mkEnableOption "one more port that answers only what previews need, each request with the app's token, and never for `privilegedApps`. Put a proxy with HTTPS before it, and steps and jobs anywhere can make previews";
+
+      host = lib.mkOption {
+        type = lib.types.str;
+        default = "127.0.0.1";
+        description = "Address for previews only.";
+      };
+
+      port = lib.mkOption {
+        type = lib.types.port;
+        default = 7880;
+        description = "Port for previews only.";
+      };
+    };
+
     newApps = {
       enable = lib.mkEnableOption "a second port where a server such as Pile makes new apps (`POST /v1/apps`), each with a token (JWT) that it signs. It cannot touch an app, a namespace or a host that exists";
 
@@ -203,6 +219,10 @@ in
         PUSH_PROVISION_HELPER = helper;
         PUSH_K3S_BIN = cfg.k3sBin;
         PUSH_PRIVILEGED_APPS = lib.concatStringsSep " " cfg.privilegedApps;
+      }
+      // lib.optionalAttrs cfg.previews.enable {
+        PUSH_PROVISION_PREVIEWS_HOST = cfg.previews.host;
+        PUSH_PROVISION_PREVIEWS_PORT = toString cfg.previews.port;
       }
       // lib.optionalAttrs cfg.newApps.enable {
         PUSH_PROVISION_NEW_APPS = newApps;
