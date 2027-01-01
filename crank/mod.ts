@@ -7,7 +7,7 @@
 import { define, nix, sh, ui, z, type Command, type Secret, type Shell } from "jsr:@slopkit/crank@^0.1";
 import { preview as previewed } from "jsr:@slopkit/crank@^0.1/pile";
 
-const VERSION = "7ae3fa35f42e14c91d811abc7f1b6fcbc7f5b411";
+const VERSION = "ca1b8cf66b04bd95c48173e6e68e5900cc0d9c51";
 const shell: Shell = nix("kubectl", "jq", "curl", "openssh", "buildah", "rclone", "zstd");
 const has = ["nix-build", "image-build"] as const;
 

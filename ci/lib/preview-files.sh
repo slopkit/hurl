@@ -18,11 +18,14 @@ push_files_components() {
 # can be different. Prints nothing when that cannot be known, or when another
 # component has an image that must be built.
 push_files_setup() {
-  local rev
+  local rev text
   [ -n "${FILES_SETUP:-}" ] || return 0
   [ "$(push_files_components | wc -l)" = "$(jq length <<<"$COMPONENTS_JSON")" ] || return 0
   rev="$(git -C "$PUSH_FLAKE" rev-parse HEAD 2>/dev/null)" || return 0
-  printf '%s\n' "$FILES_SETUP" "$rev" "$APP_NAME" "$DEPLOY_ROOT_DOMAIN" | sha256sum | cut -c 1-32
+  # FILES_SETUP was read before the preview had its name. What deploy.nix says
+  # only for that name, `env` for example, is not in it, so its text counts too.
+  text="$(sha256sum <"$DEPLOY_NIX_ABS")" || return 0
+  printf '%s\n' "$FILES_SETUP" "$text" "$rev" "$APP_NAME" "$DEPLOY_ROOT_DOMAIN" | sha256sum | cut -c 1-32
 }
 
 # What a Deployment says when it is as <setup> left it: the setup and its pod.
@@ -79,7 +82,9 @@ _push_files_tar() {
   local from="$1" to="$2"
   if [ -d "$from" ]; then
     # The same files are the same bytes, so an unchanged app is not restarted.
-    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$from" -cf "$to" .
+    # Without git's own, when `from` is the repository: no app runs them, and
+    # they are different for each commit.
+    tar --anchored --exclude=./.git --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$from" -cf "$to" .
     return
   fi
   if [ ! -f "$from" ]; then
