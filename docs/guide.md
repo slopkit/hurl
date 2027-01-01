@@ -81,6 +81,30 @@ when that rollout is not ready: `wait` is the job that fails.
 
 Production deploys run on the default branch. Merge requests get a preview at `<app>-rev-<slug>.<rootDomain>`. Stopping the GitLab environment empties preview S3 buckets (static sites and `objectStorage`), then deletes the preview resources, which drops a preview's database and its [copies of live data](#previews-with-live-data). The s3-operator then deletes the empty Garage bucket and its key. Production buckets and databases stay deletion-protected.
 
+### How long an app is away
+
+With `deploy.strategy = "rolling"` the new pod answers before the old one stops, so
+nobody notices. An app with one replica and storage cannot do that: two pods may not
+hold its volume. Its old pod stops first (`recreate`), and it is away until the new
+one answers. In that order:
+
+1. The node downloads the new image while the old pod still serves. When that fails,
+   the deploy ends and nothing was stopped. `PUSH_PULL_TIMEOUT` (900) is how many
+   seconds one image may take.
+2. The old pod gets SIGTERM, and ends when the app does, at the latest after
+   `deploy.terminationGracePeriodSeconds` (30).
+3. The new pod starts and is asked at `healthPath` until it answers: first after 5
+   seconds, then every 10.
+
+An app that starts at once can be asked sooner:
+
+```nix
+components.web = {
+  healthPath = "/health";
+  readiness = { initialDelaySeconds = 2; periodSeconds = 5; };
+};
+```
+
 ### Removing what left deploy.nix
 
 Every object a deploy applies carries the label

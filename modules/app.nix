@@ -72,6 +72,27 @@ let
     };
   };
 
+  readinessOptions = {
+    initialDelaySeconds = mkOption {
+      type = types.nullOr types.ints.unsigned;
+      default = null;
+      description = ''
+        Seconds from the start of a pod to the first question at `healthPath`.
+        An app with `deploy.strategy = "recreate"` is away at least that long,
+        so lower it for one that starts at once. Null is 5.
+      '';
+    };
+
+    periodSeconds = mkOption {
+      type = types.nullOr types.ints.positive;
+      default = null;
+      description = ''
+        Seconds between two questions at `healthPath`. Six in a row without an
+        answer take the pod out of service until it answers again. Null is 10.
+      '';
+    };
+  };
+
   componentType = types.submodule ({ name, ... }: {
     options = {
       dockerfile = mkOption {
@@ -193,6 +214,8 @@ let
         default = null;
         description = "HTTP path for liveness/readiness. Null disables probes";
       };
+
+      readiness = readinessOptions;
 
       privileged = mkOption {
         type = types.bool;
