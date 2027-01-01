@@ -506,12 +506,159 @@ repository's id (`push.slopkit.dev/repository`). The tokens are in
 is lost, the same request makes a new token. To take an app away, delete its namespace
 and its entry there, and restart `push-provisioner`.
 
+**Apps of Personal Organisations.** In Pile everybody can have an Organisation of
+their own. What they start there is a stranger's code, and the deploy key of an
+ordinary app is not for strangers: it can name any bucket, database or host, its pods
+reach every service of the cluster, and its token puts images on the node. With
+`push.provision.newApps.personal` such an app gets a place that the cluster itself
+closes, whatever its key asks for. Off by default:
+
+```nix
+push.provision.newApps.personal = {
+  enable = true;
+  registry = "code.example.com";     # images of an app are below code.example.com/<organisation>/<repository>
+  domains = [ "example.app" ];       # one label below, and nothing else is there
+  # each = 3; most = 20;             # apps of one person, and of all
+  # closed = [ "203.0.113.7/32" ];   # addresses they cannot reach either
+  # k3sDataDir = "/var/lib/rancher/k3s"; dns = "10.43.0.10";   # when your k3s has others
+  backup = {                         # or `enable = false`, and tell people so
+    to = "s3:https://s3.example.com/personal-apps";
+    keyFile = "/run/secrets/…"; secretFile = "/run/secrets/…"; passwordFile = "/run/secrets/…";
+  };
+};
+```
+
+The same request makes it, when the token has the claim `personal` = true and
+`org_slug`, and its organisation is not in `organisations`. What is different:
+
+| | |
+|---|---|
+| Name and hosts | `p-…`, and one to three hosts directly below `domains` |
+| Network | In: Traefik. Out: DNS and the internet. No other app, no service of the cluster, not the Kubernetes API, no private address and none of the nodes, the public one included |
+| What its key can make | Deployments, pods, Services of type ClusterIP, Ingresses for its own hosts, volumes, secrets, config maps. No databases, buckets or Middlewares |
+| Containers | Only images below its own registry path. Root in them is nobody on the node (`hostUsers: false`), with the seccomp profile of the container runtime, without raw sockets, and Pod Security `baseline` |
+| Limits | 2 CPUs, 2 GB of memory, 10 pods, 3 volumes of 10 GB together |
+| Volumes | New ones. Nobody chooses an existing one, neither at the start nor later |
+| Certificate | The default one of Traefik, which has to be for `*.<domain>` |
+| Previews, provisioning token | None. The answer has no `token` |
+
+A NetworkPolicy, a ResourceQuota, a LimitRange and four ValidatingAdmissionPolicies
+(`push-personal-*`, for the whole cluster, about namespaces with the label
+`push.slopkit.dev/personal` only) do this. The helper makes them with each request, and
+hands out no key before the cluster has refused an Ingress with a host that is not the
+app's. `./test/personal-apps.sh` tries all of it on a real k3s in a VM.
+
+**What the node adds.** A NetworkPolicy has gaps. k3s writes its rules a moment after a
+pod runs, and a connection from that moment lives on. It takes them away when somebody
+force-deletes the pod, while its processes go on for a while. It writes none for IPv6, and
+every pod has a link-local address. So these pods run with a RuntimeClass of their own,
+`push-personal`, which is `runc` with one step before it: the node takes the pod's network
+interface into its own rules (the nftables tables `push_personal`) before the first process
+runs. From there it lets IPv4 through to the internet, to pods of the same app and to the
+cluster's DNS, and nothing else. When a part of this is missing, these pods do not start.
+Other pods keep the runtime they had, and no rule is about them.
+
+- Switching the option on restarts k3s once, which is how it reads a new runtime. Pods go
+  on, and the API is away for some seconds. k3s's `config-v3.toml.tmpl` must not be
+  somebody else's.
+- Remove these apps before you switch it off. Without the runtime the node can neither
+  start nor stop them.
+- `systemctl status push-personal` and `nft list table inet push_personal` show it.
+
+- **Take a domain that carries nothing else.** A site can read and set the cookies of its
+  whole domain. Below `example.com` it would get the login of everybody who is signed in
+  for all of `example.com`. Products of different people still share `example.app`, until
+  that is on the [Public Suffix List](https://publicsuffix.org).
+- It needs Kubernetes 1.34 or newer (Pod Security refuses probes with a `host` since then), network policies that count (k3s has them on), and
+  Traefik in `kube-system` with the label `app.kubernetes.io/name=traefik`.
+- What stays open: containers share the node's kernel, and the node's disk can be filled by
+  a volume of k3s's local storage that grows past its size, or by large images.
+- Backups are made by the node, [see below](#backups-of-these-apps).
+
+In `deploy.nix` such an app says `personal = true`, which leaves out the certificate of its
+own and adds what its containers have to say. It cannot use `sso`, `postgres`,
+`objectStorage`, `localOnly`, `privileged`, a component without a Dockerfile, or `static`:
+
+```nix
+app = {
+  name = "p-shop";
+  type = "dockerfile";
+  personal = true;
+  domain = "shop.example.app";
+  components.web = { dockerfile = "Dockerfile"; port = 8080; storage.enable = true; };
+};
+```
+
 Missing credential behaviour: with no `PUSH_DEPLOY_KUBECONFIG(_<APP>)` (or, for
 previews, no provisioning token/URL) the job exits non-zero and names the
 missing variable and this section before any cluster write. A production deploy
 off the default branch is refused before credential resolution by the branch
 guard above. A namespace missing because provisioning has not run fails the
 apply with a message pointing here.
+
+#### Backups of these apps
+
+`push-personal-backup.timer` saves what these apps store every night at 21:00 UTC, with
+[restic](https://restic.net), to a bucket that holds nothing else. The node does it, and
+nothing of it is in an app's namespace: no pod, no secret, no schedule. So neither the app
+nor its deploy key can meet a key of the store.
+
+| | |
+|---|---|
+| What | The volumes of each app, all as of one moment. Databases are as after a power cut, which SQLite and Postgres repair when they start. Not the app's secrets and not its images: the next deploy brings them |
+| Where | `<to>/<app>.<uid of its namespace>`, a repository for each app with a password of its own. An app that is deleted and made again under the same name begins a new one |
+| How long | The last 3, one for each of 7 days and one for each of 4 weeks. 30 days after an app is deleted (`days`), its backups go too |
+| Limits | 10 GB and 500,000 files for each app, an hour for its backup, and three times its 10 GB in the store. An app that changes everything each day keeps only its last 3 backups |
+| What is not saved | An app beyond its limit, and a subvolume of btrfs that an app made in its volume. The app gets no new backup then, and is reported |
+
+It needs a volume directory on **btrfs** (`volumes`, k3s's local storage). What these apps
+store is the work of strangers, and only a read-only snapshot is safe to read as root: in
+live files an app could swap a directory for a symbolic link while the backup walks through
+it. On another file system nothing is saved, and that is reported.
+
+**Before you switch it on:**
+
+1. Make a bucket, and an access key that may list, read, write and delete in this bucket and
+   reach no other. A key that reaches more would give away your other backups with it.
+   Let the bucket keep old versions for 30 days (versioning, and a rule that removes
+   versions after that), and give the key no right to versions or to these settings. Whoever
+   becomes root on this server can then still not erase what was there.
+2. Make the main password, 32 characters or more: `openssl rand -hex 32`. **Keep a copy
+   outside of this server.** Without it nobody reads the backups.
+3. After the rebuild: `systemctl start push-personal-backup && push-personal-backup list`. It
+   fails when the store does not answer or does not know the key.
+
+**When one fails** the unit fails, and the next app gets its turn. Each app has an entry in
+the ConfigMap `push-personal-backups` in `kube-system`, with `saved`, `problem` and `note`,
+for whatever watches your cluster. Look at `saved`, too: a node that is off reports nothing.
+
+**Put one back.** On the node, as root. All that the app stores is replaced:
+
+```console
+# push-personal-backup list                                   # the apps in the store
+# push-personal-backup list p-shop.0b5c…                       # the backups of one
+# kubectl -n p-shop scale deployment --all --replicas=0        # the app is away from here on
+# push-personal-backup restore p-shop                          # the last one, or --at 1a2b3c4d
+# kubectl -n p-shop scale deployment --all --replicas=1
+```
+
+- What was there before stays beside it as `before-<time>.<volume>` until you remove it.
+- `--volume data` puts back only this volume.
+- **The app was deleted:** let its owner deploy it again, and stop it. Then `restore p-shop
+  --from p-shop.<old uid>`. Only the repository that the backup came from can get it. A
+  repository that was deleted and made again under that name may be somebody else's: ask first.
+- **The node is gone:** on any machine with restic, the key and the main password. The
+  password of an app is made from the main one and the name of its repository:
+
+```console
+$ id=p-shop.0b5c…
+$ export RESTIC_PASSWORD="$(python3 -c "import hmac, sys; print(hmac.digest(sys.stdin.read().strip().encode(), sys.argv[1].encode(), 'sha256').hex())" "$id" < main-password)"
+$ export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…
+$ restic -r "s3:https://s3.example.com/personal-apps/$id" restore latest --target back
+```
+
+  Unpack it where nobody else gets to. It is a stranger's data, and may hold programs with
+  the setuid bit.
 
 See the [deploy component page](https://gitlab.techtailors.net/explore/catalog/slopkit/push) for all inputs.
 
@@ -538,7 +685,9 @@ export default main({
 
 Both take `manifest` (`deploy.nix`) and `push`, the tag or commit of Push whose
 scripts run. Without it that is the one this version of the package was made with.
-The scripts come from the repository `push` in the same Organisation.
+The scripts come from the repository `push` in the same Organisation. `deploy` takes
+`from`, such as `acme/push`, to have them from another Organisation's: then everybody
+has to be able to read that repository, and the packages of its Organisation.
 
 A Thread's preview is at `https://<app>-rev-<name>.<domain>`. The name comes
 from the Thread's branch, and the address is shown at the Thread. When the Thread

@@ -237,6 +237,31 @@ assert_contains "volumes of components keep their name" \
 assert_contains "nothing to copy is an error" "$(allowed_copies dockerfile '{ }' || true)" "neither postgres nor storage"
 assert_contains "copies are for dockerfile apps" "$(allowed_copies static '{ }' || true)" 'requires app.type = "dockerfile"'
 
+# An app of a Personal Organisation says what its namespace insists on
+# (server-vm/provisioner/personal-app.sh).
+personal_app() {
+  nix eval --impure --json --expr "
+    let
+      push = builtins.getFlake \"${ROOT}\";
+      eval = push.lib.x86_64-linux.mkAppEval { deployNix = { app = { name = \"p-shop\"; personal = true; } // { type = \"dockerfile\"; domain = \"shop.example.app\"; } // ($1); }; };
+    in eval.config.kubernetes.objects
+  " 2>&1
+}
+PERSONAL="$(personal_app '{ storage.enable = true; }')"
+assert_contains "root of a personal app is nobody on the node" "$PERSONAL" '"hostUsers":false'
+assert_contains "its containers gain no rights" "$PERSONAL" '"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["NET_RAW"]}}'
+assert_contains "the node watches over their network" "$PERSONAL" '"runtimeClassName":"push-personal"'
+assert_contains "its seccomp profile" "$PERSONAL" '"securityContext":{"seccompProfile":{"type":"RuntimeDefault"}}'
+assert_not_contains "it asks for no certificate" "$PERSONAL" "cert-manager"
+assert_not_contains "its Ingress has no tls" "$PERSONAL" '"secretName":"shop.example.app-tls"'
+for word in '"hostUsers"' '"capabilities"' '"runtimeClassName"'; do
+  assert_not_contains "other apps stay as they are" "$EXAMPLE$DATA" "$word"
+done
+assert_contains "no shared database" "$(personal_app '{ postgres.enable = true; }' || true)" "no app.postgres"
+assert_contains "its name says so" "$(personal_app '{ name = "shop"; }' || true)" 'has to begin with'
+assert_contains "no static sites" "$(personal_app '{ type = "static"; }' || true)" 'app.type has to be'
+assert_contains "no images of others" "$(personal_app '{ components.web.image = "docker.io/library/nginx"; }' || true)" "needs a dockerfile"
+
 # Every object carries the label a deploy prunes by, with its namespace as the
 # value, and no pod template or selector gains a label (a rollout would restart
 # and a selector is immutable). ci/apply-manifests.sh names the label and the

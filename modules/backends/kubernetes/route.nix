@@ -46,7 +46,9 @@ in {
       # new certificates per registered domain per week, and one per preview
       # branch used that up. Traefik serves its default certificate (a
       # *.<rootDomain> wildcard in the default TLSStore) on websecure instead.
-      ownCert = host: !(localDev host) && !app.preview;
+      # Nor do apps of Personal Organisations, for which a genuine certificate for
+      # any name would be worth having.
+      ownCert = host: !(localDev host) && !app.preview && !app.personal;
 
       # The public Ingress shares the main one's TLS secret but carries no
       # cert-manager annotation, so only one Certificate owns that secret.

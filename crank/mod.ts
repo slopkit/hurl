@@ -11,7 +11,7 @@ const VERSION = "ca1b8cf66b04bd95c48173e6e68e5900cc0d9c51";
 const shell: Shell = nix("kubectl", "jq", "curl", "openssh", "buildah", "rclone", "zstd");
 const has = ["nix-build", "image-build"] as const;
 
-interface Where { readonly domain: string; readonly manifest: string; readonly push: string; readonly provisioner?: string | undefined; readonly files: readonly string[] }
+interface Where { readonly domain: string; readonly manifest: string; readonly push: string; readonly from?: string | undefined; readonly provisioner?: string | undefined; readonly files: readonly string[] }
 
 /**
  * `sh`, with these secrets in its environment. A Crank before crank-read 0.1.2
@@ -28,7 +28,8 @@ function naming(env: readonly Secret[]) {
 function script<T extends "any code" | "agreed code">(what: "deploy" | "sleep" | "stop", o: Where, kubeconfig: Secret<T> | undefined, copy = false, env: readonly Secret<T>[] = []): Command<T> {
   const key = kubeconfig ?? "";
   return naming(env)`push="$(mktemp -d)/push"
-git clone --quiet "$PILE_URL/$PILE_ORG/push.git" "$push"
+from=${o.from ?? ""}
+git clone --quiet "$PILE_URL/\${from:-$PILE_ORG/push}.git" "$push"
 git -C "$push" -c advice.detachedHead=false checkout --quiet ${o.push}
 export PILE_OUTPUT="\${PILE_OUTPUT:-$(mktemp)}" name="\${PILE_ENVIRONMENT:-}"
 # Push deploys a branch only as \`review/…\`. Pile puts the name of the step before that of the branch.
@@ -47,14 +48,16 @@ export const deploy = define({
     domain: z.string().min(1).describe("Apps without an address of their own get a name below it"),
     manifest: z.string().default("deploy.nix"),
     push: z.string().default(VERSION).describe("Tag or commit of Push that deploys it"),
+    from: z.string().regex(/^[a-z0-9-]+\/[a-z0-9._-]+$/).optional().describe("Organisation and repository with Push, such as `acme/push`, when that is not `push` of your own Organisation. Everybody has to be able to read it"),
     files: z.array(z.string()).default([]).describe("Names of secrets in `env` that the app's build wants as files"),
   },
   needs: { kubeconfig: "agreed code" },
   run: (given, use) => script("deploy", given, use.kubeconfig),
   url: ({ url }) => url as `https://${string}`,
-  options: ({ url }) => ({ in: shell, timeout: "1h", machine: { has }, reads: ["push"], alone: `push ${url}` }),
+  // `reads` names repositories of the own Organisation. Another one's has to be open anyway.
+  options: ({ url, from }) => ({ in: shell, timeout: "1h", machine: { has }, reads: from === undefined ? ["push"] : [], alone: `push ${url}` }),
   views: {
-    setup: (f) => ui.stack(ui.input("Address", f.url), ui.input("Domain", f.domain), ui.input("Manifest", f.manifest), ui.input("Version of Push", f.push)),
+    setup: (f) => ui.stack(ui.input("Address", f.url), ui.input("Domain", f.domain), ui.input("Manifest", f.manifest), ui.input("Version of Push", f.push), ui.input("Repository of Push", f.from)),
     status: () => ui.text("Puts the app on the cluster"),
   },
 });

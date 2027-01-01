@@ -248,6 +248,20 @@ in {
       description = "Ephemeral GitLab review app. Preview S3 buckets are not deletion-protected";
     };
 
+    personal = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        The app belongs to a Personal Organisation in Pile and runs in the closed
+        namespace that the provisioner made for it (docs/guide.md, "Apps of
+        Personal Organisations"). Says in the manifests what the cluster insists
+        on there: the server's certificate, and containers whose root is nobody
+        on the node. Only images that the app builds itself, and no `sso`,
+        `postgres`, `objectStorage`, `localOnly`, `privileged` or previews.
+        dockerfile apps only.
+      '';
+    };
+
     previewData = mkOption {
       type = types.enum [ "empty" "copy" ];
       default = "empty";

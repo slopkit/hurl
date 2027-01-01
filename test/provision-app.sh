@@ -47,7 +47,14 @@ case "\$cmd" in
   get)
     if [ "\$1" = namespace ]; then
       ns="\$2"
-      [ -f "$WORKDIR/state/ns/\$ns" ] || exit 1
+      if [ -e "$WORKDIR/state/down" ] && [[ "\$*" == *dev/personal* ]]; then
+        echo "The connection to the server was refused" >&2
+        exit 1
+      fi
+      if [ ! -f "$WORKDIR/state/ns/\$ns" ]; then
+        [[ "\$*" == *--ignore-not-found* ]] && exit 0
+        exit 1
+      fi
       case "\$*" in
         *preview-of*) cat "$WORKDIR/state/label/\$ns" 2>/dev/null || true ;;
         *managed*) cat "$WORKDIR/state/managed/\$ns" 2>/dev/null || true ;;
@@ -122,6 +129,20 @@ if run_helper ensure-preview example example-rev 2>/dev/null; then
   fail "preview without a slug must be rejected"
 fi
 echo "ok: app and preview names are validated"
+
+# Whose app it is cannot be read, and everything else would work.
+touch "$WORKDIR/state/down" "$WORKDIR/state/ns/example"
+: >"$WORKDIR/logs/apply"
+for what in "provision-app example" "ensure-app --adopt example" "ensure-preview example example-rev-feature"; do
+  # shellcheck disable=SC2086
+  if run_helper $what >"$WORKDIR/out" 2>"$WORKDIR/err"; then
+    fail "$what must stop when the namespaces cannot be read"
+  fi
+  grep -q 'cannot read the namespaces' "$WORKDIR/err" || fail "$what should say why: $(cat "$WORKDIR/err")"
+  [ ! -s "$WORKDIR/logs/apply" ] && [ ! -s "$WORKDIR/out" ] || fail "$what must make nothing and give no key"
+done
+rm "$WORKDIR/state/down" "$WORKDIR/state/ns/example"
+echo "ok: an app that may be somebody's own gets no ordinary key while the cluster does not answer"
 
 # provision-app ensures namespace/RBAC and prints a production kubeconfig.
 kubeconfig="$(run_helper provision-app example 2>"$WORKDIR/err")" || fail "provision-app failed: $(cat "$WORKDIR/err")"

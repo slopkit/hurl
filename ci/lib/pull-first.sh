@@ -23,7 +23,12 @@ _pull_first_pod() {
       nodeName: $node, restartPolicy: "Never", terminationGracePeriodSeconds: 0, automountServiceAccountToken: false,
       imagePullSecrets: ($d.spec.template.spec.imagePullSecrets // []),
       containers: [{name: "pull", image: $image, imagePullPolicy: "IfNotPresent", command: ["true"]}]
-    }}'
+    }}
+    # A cluster that holds the app to these holds this pod to them as well.
+    | if $d.spec.template.spec | has("hostUsers") then
+        .spec += ($d.spec.template.spec | {hostUsers, securityContext, runtimeClassName})
+        | .spec.containers[0].securityContext = {allowPrivilegeEscalation: false, capabilities: {drop: ["NET_RAW"]}}
+      else . end'
 }
 
 # `there`, `refused <why>` or `pulling`.

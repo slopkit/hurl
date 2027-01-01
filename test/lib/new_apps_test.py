@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SERVER = os.path.join(ROOT, "server-vm/provisioner/provision-server.py")
 ORG = "01a2c119-bca9-7213-8da2-b3e2e0f76c09"
+PERSON = "01b0c119-bca9-7213-8da2-b3e2e0f76c01"
 STATIC_TOKEN = "token-of-solomon-123456"
 
 # Namespaces with their annotations and labels, and what else was applied.
@@ -37,10 +38,18 @@ with open(os.environ["CLUSTER"], "r+") as f:
     spaces = cluster["namespaces"]
     if cluster.get("down"):
         sys.exit("The connection to the server was refused")
-    if args[0] in ("create", "apply") and "-f" in args:
+    if "--dry-run=server" in args:
+        o = next(yaml.safe_load_all(stdin))
+        cluster["tried"] = [o["kind"], o["metadata"]["namespace"]]
+        if not cluster.get("open"):
+            print("ValidatingAdmissionPolicy 'push-personal-ingresses' with binding denied request", file=sys.stderr)
+    elif line.startswith("get nodes"):
+        print("51.0.0.1 2001:db8::1 agentix", end="")
+    elif args[0] in ("create", "apply") and "-f" in args:
         for o in yaml.safe_load_all(stdin):
             meta = o["metadata"]
             cluster["applied"].append([args[0], o["kind"], meta.get("namespace", ""), meta["name"]])
+            cluster.setdefault("objects", {})[o["kind"] + " " + meta["name"]] = o
             if o["kind"] == "Namespace":
                 if args[0] == "create" and meta["name"] in spaces:
                     sys.exit("AlreadyExists")
@@ -55,6 +64,8 @@ with open(os.environ["CLUSTER"], "r+") as f:
             sys.exit(0 if "--ignore-not-found" in args else 1)
         if "dev/repository" in line:
             print(args[2], found["annotations"].get("push.slopkit.dev/repository", ""), end="")
+        elif "dev/personal" in line:
+            print(found["labels"].get("push.slopkit.dev/personal", ""), end="")
         elif "dev/managed" in line:
             print(found["labels"].get("push.slopkit.dev/managed", ""), end="")
     elif line.startswith("get ingress -A"):
@@ -155,6 +166,7 @@ class NewApps(unittest.TestCase):
                     "audience": "push-provisioner",
                     "organisations": {ORG: "code.slopkit.dev/slopkit"},
                     "domains": ["slopkit.dev", "wito.dev", "techtailors.net"],
+                    "personal": None,
                     "state": self.state,
                 }
             ),
@@ -190,7 +202,9 @@ class NewApps(unittest.TestCase):
             "PUSH_PROVISION_PORT": str(self.port),
             "PUSH_ADMIN_KUBECONFIG": self.path("admin.kubeconfig"),
             "PUSH_API_SERVER": "https://cluster.example:6443",
-            "PUSH_PRIVILEGED_APPS": "slopkit-rig",
+            "PUSH_PRIVILEGED_APPS": "slopkit-rig p-rig",
+            "PUSH_PERSONAL_TRIES": "1",
+            "PUSH_PERSONAL_CLOSED": "203.0.113.7/32",
         }
         with open(self.path("log"), "a") as log:
             self.process = subprocess.Popen([sys.executable, SERVER], env=env, stderr=log)
@@ -229,6 +243,27 @@ class NewApps(unittest.TestCase):
 
     def make(self, **claims):
         return self.ask(token=self.pile.token(**claims))
+
+    def open_to_everybody(self, **rules):
+        """Switches personal apps on, as the option does."""
+        self.stop()
+        with open(self.path("new-apps.json")) as f:
+            config = json.load(f)
+        personal = {"registry": "code.slopkit.dev", "domains": ["example.app"], "each": 3, "most": 20, **rules}
+        self.write("new-apps.json", json.dumps({**config, "personal": personal}))
+        self.start()
+
+    def person(self, name="shop", **claims):
+        return {
+            "org": PERSON,
+            "org_slug": "Ola",
+            "personal": True,
+            "repository": name,
+            "repository_id": f"01b0c216-0000-7000-8000-{name}",
+            "app": f"p-{name}",
+            "hosts": [f"{name}.example.app"],
+            **claims,
+        }
 
     def refused(self, status, words, **claims):
         code, answer = self.make(**claims)
@@ -340,6 +375,88 @@ class NewApps(unittest.TestCase):
         self.refused(409, "meant for 'links'", app="other", hosts=["links.wito.dev"])
         self.cluster(ingresses=[["links", ["links.wito.dev"]]])
         self.assertEqual(self.make(hosts=["links.wito.dev"])[0], 200)
+
+    def test_a_personal_app_gets_a_closed_namespace_and_no_token(self):
+        self.refused(403, "organisation", **self.person())
+        self.open_to_everybody()
+        code, made = self.make(**self.person())
+        self.assertEqual((code, made["app"], made["created"]), (200, "p-shop", True), made)
+        self.assertNotIn("token", made)
+        self.assertIn("namespace: p-shop", made["kubeconfig"])
+
+        cluster = self.cluster()
+        space, objects = cluster["namespaces"]["p-shop"], cluster["objects"]
+        self.assertEqual(space["labels"]["push.slopkit.dev/personal"], "true")
+        self.assertEqual(space["labels"]["pod-security.kubernetes.io/enforce"], "baseline")
+        self.assertEqual(space["annotations"]["push.slopkit.dev/hosts"], "shop.example.app")
+        self.assertEqual(space["annotations"]["push.slopkit.dev/registry"], "code.slopkit.dev/ola/shop")
+        self.assertEqual(cluster["tried"], ["Ingress", "p-shop"])
+        for kind in ("ResourceQuota push-personal", "LimitRange push-personal"):
+            self.assertEqual(objects[kind]["metadata"]["namespace"], "p-shop")
+        for kind in ("pods", "ingresses", "services", "volumes"):
+            self.assertEqual(objects[f"ValidatingAdmissionPolicy push-personal-{kind}"]["spec"]["failurePolicy"], "Fail")
+            binding = objects[f"ValidatingAdmissionPolicyBinding push-personal-{kind}"]["spec"]
+            self.assertEqual(
+                binding["matchResources"]["namespaceSelector"]["matchLabels"], {"push.slopkit.dev/personal": "true"}
+            )
+        self.assertEqual(objects["RuntimeClass push-personal"]["handler"], "push-personal")
+        closed = objects["NetworkPolicy push-personal"]["spec"]["egress"][-1]["to"][0]["ipBlock"]["except"]
+        for address in ("10.0.0.0/8", "169.254.0.0/16", "51.0.0.1/32", "203.0.113.7/32"):
+            self.assertIn(address, closed)
+        # Nothing of the shared services, neither in its rules nor in garage.
+        rules = objects["Role p-shop-deploy"]["rules"]
+        self.assertEqual({r for rule in rules for r in rule["resources"]} & {"databases", "s3buckets"}, set())
+        self.assertEqual([r["verbs"] for r in rules if r["resources"] == ["middlewares"]], [["get", "list", "watch"]])
+        self.assertNotIn("garage", [applied[2] for applied in cluster["applied"]])
+
+        # The same again, with another address and after a restart.
+        self.stop()
+        self.start()
+        code, again = self.make(**self.person(hosts=["buy.example.app"]))
+        self.assertEqual((code, again["created"]), (200, False), again)
+        self.assertEqual(self.cluster()["namespaces"]["p-shop"]["annotations"]["push.slopkit.dev/hosts"], "buy.example.app")
+        # It opened no door for anybody without a token.
+        self.assertEqual(self.preview("p-shop", "None"), 401)
+
+    def test_what_a_personal_app_cannot_have(self):
+        self.open_to_everybody(each=2, most=3)
+        for host in ("shop.slopkit.dev", "example.app", "a.shop.example.app", "shop.example.app.evil.dev"):
+            self.refused(409, "not directly below", **self.person(hosts=[host]))
+        self.refused(409, "1 to 3 addresses", **self.person(hosts=[]))
+        self.refused(409, "1 to 3 addresses", **self.person(hosts=[f"{n}.example.app" for n in "abcd"]))
+        self.refused(409, "has to begin with", **self.person(app="shop"))
+        self.refused(409, "special rights", **self.person(app="p-rig"))
+        self.refused(400, "org_slug", **self.person(org_slug=None))
+        self.refused(400, "invalid place", **self.person(org_slug="../slopkit"))
+        # Only Pile's own claim counts, and only as what it is.
+        for claim in (False, "true", 1, None):
+            self.refused(403, "organisation", **self.person(personal=claim))
+        self.assertEqual(self.cluster()["applied"], [])
+
+        # A name or an address of somebody else, in either direction.
+        self.assertEqual(self.make(**self.person())[0], 200)
+        other = {"org": "01b0c119-0000-7213-8da2-b3e2e0f76c02", "org_slug": "ben"}
+        self.refused(409, "belongs to the repository", **self.person(**other))
+        self.refused(409, "meant for 'p-shop'", **self.person(app="p-two", repository_id="two", **other))
+        self.refused(409, "belongs to the repository", app="p-shop")
+        self.refused(409, "is not below", hosts=["links.example.app"])
+
+        self.assertEqual(self.make(**self.person("two"))[0], 200)
+        self.refused(409, "You have 2 apps", **self.person("three"))
+        self.assertEqual(self.make(**self.person())[0], 200)
+        self.assertEqual(self.make(**self.person("four", **other))[0], 200)
+        self.refused(409, "no room", **self.person("five", **other))
+        self.assertEqual(self.make()[1]["app"], "links")
+
+    def test_no_key_for_a_namespace_that_is_not_closed(self):
+        self.open_to_everybody()
+        self.cluster(open=True)
+        code, answer = self.make(**self.person())
+        self.assertEqual((code, "gets no key" in answer["error"]), (500, True), answer)
+        self.assertFalse(os.path.exists(self.state))
+        self.assertNotIn("ServiceAccount", [applied[1] for applied in self.cluster()["applied"]])
+        self.cluster(open=False)
+        self.assertEqual(self.make(**self.person())[0], 200)
 
     def test_when_something_is_away(self):
         self.cluster(down=True)
