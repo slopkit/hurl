@@ -171,7 +171,8 @@ def apps_of(cluster, volumes):
     disks = {disk["metadata"]["name"]: disk for disk in cluster.get("persistentvolumes")}
     for claim in cluster.get("persistentvolumeclaims", "--all-namespaces"):
         app = apps.get(claim["metadata"]["namespace"])
-        if app is None or claim["metadata"].get("deletionTimestamp"):
+        # One that is being deleted counts: its pod may go on writing for months.
+        if app is None:
             continue
         if not claim["spec"].get("volumeName"):
             # Nothing is stored before a pod uses it.
@@ -223,37 +224,52 @@ class Snapshot:
         self.remove()
 
 
+def below(top):
+    """All that is in there, each with its lstat. Follows no symbolic link."""
+    todo = [(os.fsencode(top), b"")]
+    while todo:
+        path = os.path.join(*todo.pop())
+        with os.scandir(path) as entries:
+            for entry in entries:
+                about = entry.stat(follow_symlinks=False)
+                yield entry, about
+                if stat.S_ISDIR(about.st_mode):
+                    # Not the whole path: with 500,000 of 4 KB an app would take all
+                    # the memory of this program, and with it everybody's backup.
+                    todo.append((path, entry.name))
+
+
 def measure(base, directories, limits, budget):
     """Refuses what is too large before restic touches it. Stops counting at the limit."""
     files = size = 0
-    todo = []
-    for name in directories:
-        path = os.path.join(base, name)
-        if not stat.S_ISDIR(os.lstat(path).st_mode):
-            raise Failed("a volume is no directory")
-        todo.append(os.fsencode(path))
-    while todo:
-        try:
-            with os.scandir(todo.pop()) as entries:
-                for entry in entries:
-                    files += 1
-                    if files > limits["files"]:
-                        raise Failed(f"it has more than {limits['files']} files")
-                    if files % 1000 == 0:
-                        budget.left()
-                    about = entry.stat(follow_symlinks=False)
-                    if stat.S_ISDIR(about.st_mode):
-                        if about.st_ino == LEFT_OUT:
-                            raise Failed("it has a subvolume of btrfs inside, which a snapshot leaves out")
-                        todo.append(entry.path)
-                    elif stat.S_ISREG(about.st_mode):
-                        # What a file says it has, holes included: restic reads those too.
-                        size += about.st_size
-                        if size > limits["megabytes"] * 1_000_000:
-                            raise Failed(f"it has more than {limits['megabytes']} MB")
-        except OSError as e:
-            # Such as a path that is longer than Linux takes.
-            raise Failed(f"it cannot be read: {e.strerror}") from None
+    try:
+        for name in directories:
+            path = os.path.join(base, name)
+            about = os.lstat(path)
+            if not stat.S_ISDIR(about.st_mode):
+                raise Failed("a volume is no directory")
+            if about.st_ino == LEFT_OUT:
+                raise Failed("a volume is a subvolume of btrfs, which a snapshot leaves out")
+            for entry, about in below(path):
+                files += 1
+                if files > limits["files"]:
+                    raise Failed(f"it has more than {limits['files']} files")
+                if files % 1000 == 0:
+                    budget.left()
+                if stat.S_ISDIR(about.st_mode):
+                    if about.st_ino == LEFT_OUT:
+                        raise Failed("it has a subvolume of btrfs inside, which a snapshot leaves out")
+                else:
+                    # What a file says it has, holes included: restic reads those too.
+                    size += about.st_size
+                # An empty file can have megabytes of these, and restic saves them.
+                for more in os.listxattr(entry.path, follow_symlinks=False):
+                    size += len(more) + len(os.getxattr(entry.path, more, follow_symlinks=False))
+                if size > limits["megabytes"] * 1_000_000:
+                    raise Failed(f"it has more than {limits['megabytes']} MB")
+    except OSError as e:
+        # Such as a path that is longer than Linux takes.
+        raise Failed(f"it cannot be read: {e.strerror}") from None
     return files, size
 
 
@@ -326,7 +342,9 @@ class Store:
 
 def save(store, app, base, limits, budget):
     measure(base, app.volumes.values(), limits, budget)
-    code, _ = store.restic(app.id, budget, "cat", "config", ok=(0, 10))
+    # First, because the machine may have gone off halfway, and with such a lock
+    # nothing else works. One that somebody holds stays.
+    code, _ = store.restic(app.id, budget, "unlock", ok=(0, 10))
     if code == 10:
         store.restic(app.id, budget, "init")
     tags = [f"--tag=claim:{claim}={where}" for claim, where in sorted(app.volumes.items())]
@@ -427,7 +445,8 @@ def erase_gone(store, reports, apps, days):
         if id in alive:
             continue
         entry["gone"] = entry.get("gone") or text(now())
-        entry["problem"] = None
+        # Whoever watches looks at new reports only.
+        entry.update(at=text(now()), problem=None)
         gone = datetime.datetime.strptime(entry["gone"], "%Y-%m-%dT%H:%M:%S%z")
         entry["note"] = f"it was deleted, and its backups go after {gone + datetime.timedelta(days=days):%Y-%m-%d}"
         if age(entry["gone"]) <= days * 24 * 3600:
@@ -450,11 +469,13 @@ def run(settings):
         apps = apps_of(cluster, settings["volumes"])
         # Whoever waits longest is first, so a slow one delays nobody twice.
         turn = sorted(apps.values(), key=lambda a: (reports.apps.get(a.id, {}).get("saved") or "", a.name))
-        if any(app.volumes for app in turn):
+        if any(app.volumes or app.problem for app in turn):
             with Snapshot(settings["volumes"], settings["snapshots"]) as base:
                 for app in turn:
                     one(store, reports, app, base, settings["limits"], settings["limits"]["minutes"])
-                    reports.write()
+                    # When the cluster does not answer just now, the next one's turn comes all the same.
+                    with contextlib.suppress(Failed):
+                        reports.write()
         erase_gone(store, reports, apps, settings["days"])
     except Failed as e:
         say(f"no backups: {e}")
@@ -540,15 +561,9 @@ def restore(settings, name, at, only, source):
 
 def no_devices(room):
     """An app cannot make a device, so one in its backup is nothing it needs."""
-    todo = [os.fsencode(room)]
-    while todo:
-        with os.scandir(todo.pop()) as entries:
-            for entry in entries:
-                mode = entry.stat(follow_symlinks=False).st_mode
-                if stat.S_ISDIR(mode):
-                    todo.append(entry.path)
-                elif stat.S_ISCHR(mode) or stat.S_ISBLK(mode):
-                    os.unlink(entry.path)
+    for entry, about in below(room):
+        if stat.S_ISCHR(about.st_mode) or stat.S_ISBLK(about.st_mode):
+            os.unlink(entry.path)
 
 
 @contextlib.contextmanager
@@ -572,8 +587,9 @@ def main():
     back.add_argument("--volume", metavar="CLAIM", help="this volume only")
     back.add_argument("--from", dest="source", metavar="ID", help="an older app of the same repository, from `list`")
     args = parser.parse_args()
-    # So that `with` and `finally` still clean up.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    # So that `with` and `finally` still clean up, also when the terminal goes away.
+    for end in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(end, lambda number, _: sys.exit(128 + number))
     with open(os.environ["PUSH_PERSONAL_BACKUP"]) as file:
         settings = json.load(file)
     try:
