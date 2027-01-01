@@ -13,9 +13,31 @@ let
       };
     };
 in {
-  config = mkIf (config.app.type == "dockerfile") (
+  config = mkIf (config.app.type == "dockerfile" || config.app.personal) (
     let
       app = config.app;
+
+      # The cluster refuses most of these, too, with the deploy half done.
+      guard =
+        let
+          components = lib.attrValues effectiveComponents;
+          problems = map (wrong: wrong.says) (lib.filter (wrong: wrong.is) [
+            { is = app.type != "dockerfile"; says = "app.type has to be \"dockerfile\""; }
+            { is = app.preview; says = "there are no previews"; }
+            { is = !lib.hasPrefix "p-" app.name; says = "app.name has to begin with \"p-\""; }
+            { is = app.sso.enable; says = "no app.sso"; }
+            { is = app.postgres.enable; says = "no app.postgres: keep the data in `storage`, or run a database as a component"; }
+            { is = app.objectStorage.enable; says = "no app.objectStorage: keep files in `storage`"; }
+            { is = lib.any (c: c.localOnly) components; says = "no localOnly"; }
+            { is = lib.any (c: c.privileged) components; says = "no privileged component"; }
+            { is = lib.any (c: c.dockerfile == null) components; says = "every component needs a dockerfile, if only one that says `FROM`"; }
+          ]);
+        in
+        value:
+        if app.personal && problems != [ ] then
+          throw "app.personal: ${lib.concatStringsSep "; " problems}"
+        else
+          value;
 
       effectiveComponents =
         if app.components != { } then app.components
@@ -139,6 +161,10 @@ in {
                   privileged = true;
                 } // optionalAttrs (files != null && files.user or null != null) {
                   runAsUser = files.user;
+                } // optionalAttrs app.personal {
+                  allowPrivilegeEscalation = false;
+                  # Not ALL: root of an image still changes owners and users.
+                  capabilities.drop = [ "NET_RAW" ];
                 };
                 volumeMounts = optional storageEnable {
                   name = "data";
@@ -169,6 +195,10 @@ in {
               ];
             } // lib.optionalAttrs (serviceAccountName != null) {
               inherit serviceAccountName;
+            } // lib.optionalAttrs app.personal {
+              hostUsers = false;
+              runtimeClassName = "push-personal";
+              securityContext.seccompProfile.type = "RuntimeDefault";
             };
           };
         };
@@ -193,7 +223,7 @@ in {
         else "rolling";
 
     in {
-      kubernetes.resources.deployments = lib.mapAttrs (name: component:
+      kubernetes.resources.deployments = guard (lib.mapAttrs (name: component:
         mkDeployment {
           inherit name;
           files = filesFor component;
@@ -225,7 +255,7 @@ in {
             then component.serviceAccountName
             else app.serviceAccountName;
         }
-      ) effectiveComponents;
+      ) effectiveComponents);
 
       kubernetes.resources.configMaps = mkIf (withFiles != { }) {
         push-files = {

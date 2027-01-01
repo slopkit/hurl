@@ -31,6 +31,18 @@ let
         organisations
         domains
         ;
+      personal =
+        if cfg.newApps.personal.enable then
+          {
+            inherit (cfg.newApps.personal)
+              registry
+              domains
+              each
+              most
+              ;
+          }
+        else
+          null;
       state = "/var/lib/push-provision/apps.json";
     }
   );
@@ -48,10 +60,16 @@ let
       ]
     }:$PATH"
     export PUSH_PRIVILEGED_APPS="''${PUSH_PRIVILEGED_APPS:-${lib.concatStringsSep " " cfg.privilegedApps}}"
+    export PUSH_PERSONAL_CLOSED="''${PUSH_PERSONAL_CLOSED:-${lib.concatStringsSep " " cfg.newApps.personal.closed}}"
     exec ${pkgs.bash}/bin/bash ${helper} "$@"
   '';
 in
 {
+  imports = [
+    ./personal-host.nix
+    ./personal-backup.nix
+  ];
+
   options.push.provision = {
     enable = lib.mkOption {
       type = lib.types.bool;
@@ -183,10 +201,88 @@ in
         example = [ "example.com" ];
         description = "New apps may only ask for host names below these domains.";
       };
+
+      personal = {
+        enable = lib.mkEnableOption ''
+          new apps for everybody's Personal Organisation at the issuer (the claim
+          `personal`). Such an app gets a namespace that the cluster closes: no
+          way to other apps, to the nodes or to private networks, limits on what
+          it uses, its own hosts and images only, and no previews. Needs
+          Kubernetes 1.34 or newer, Traefik in kube-system, and k3s's network
+          policies (on by default). The node closes what those leave open
+          (personal-host.nix), with a container runtime for these pods alone:
+          k3s restarts once, and other pods keep theirs'';
+
+        registry = lib.mkOption {
+          type = lib.types.str;
+          example = "code.example.com";
+          description = "Where the issuer has images. Those of an app are below <registry>/<organisation>/<repository>.";
+        };
+
+        domains = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          example = [ "example.app" ];
+          description = ''
+            These apps answer one label below these domains, with the default
+            certificate of Traefik, so that has to be for `*.<domain>`. Take a
+            domain that carries nothing else: a site can read and set cookies of
+            its whole domain, a login for all of `example.com` included.
+          '';
+        };
+
+        each = lib.mkOption {
+          type = lib.types.ints.positive;
+          default = 3;
+          description = "How many apps one Personal Organisation can have.";
+        };
+
+        most = lib.mkOption {
+          type = lib.types.ints.positive;
+          default = 20;
+          description = "How many apps all Personal Organisations can have together.";
+        };
+
+        k3sDataDir = lib.mkOption {
+          type = lib.types.path;
+          default = "/var/lib/rancher/k3s";
+          description = "The `--data-dir` of k3s.";
+        };
+
+        dns = lib.mkOption {
+          type = lib.types.str;
+          default = "10.43.0.10";
+          description = "The address of the cluster's DNS, as k3s has it unless it is told otherwise (`--cluster-dns`).";
+        };
+
+        closed = lib.mkOption {
+          type = lib.types.listOf (lib.types.strMatching "[0-9.]+/[0-9]+");
+          default = [ ];
+          example = [ "203.0.113.7/32" ];
+          description = "Addresses that these apps cannot reach either. Private networks and the addresses of the nodes are always closed.";
+        };
+      };
     };
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion =
+          !cfg.newApps.personal.enable
+          || !lib.any (
+            personal:
+            lib.any (
+              other: personal == other || lib.hasSuffix ".${other}" personal || lib.hasSuffix ".${personal}" other
+            ) cfg.newApps.domains
+          ) cfg.newApps.personal.domains;
+        message = "push.provision.newApps.personal.domains shares a domain with newApps.domains. Apps of strangers would get the cookies of the others.";
+      }
+      {
+        assertion = !cfg.newApps.personal.enable || cfg.newApps.personal.domains != [ ];
+        message = "push.provision.newApps.personal needs a domain.";
+      }
+    ];
+
     environment.systemPackages = [
       provisionerCli
       pkgs.python3
@@ -219,6 +315,7 @@ in
         PUSH_PROVISION_HELPER = helper;
         PUSH_K3S_BIN = cfg.k3sBin;
         PUSH_PRIVILEGED_APPS = lib.concatStringsSep " " cfg.privilegedApps;
+        PUSH_PERSONAL_CLOSED = lib.concatStringsSep " " cfg.newApps.personal.closed;
       }
       // lib.optionalAttrs cfg.previews.enable {
         PUSH_PROVISION_PREVIEWS_HOST = cfg.previews.host;

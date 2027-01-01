@@ -13,6 +13,7 @@
 #   - preview removal (remove-preview)
 #   - production credential issuance (provision-app / issue-kubeconfig)
 #   - an app that nobody had to set up by hand (new-app), for new_apps.py
+#   - one of somebody who is no part of this cluster's team (new-personal-app)
 #   - privileged image import/pull and the VM welcome banner refresh
 #
 # Exit codes: 0 ok, 2 invalid request, 3 not found (or no copies allowed),
@@ -93,21 +94,8 @@ pod_security_level() {
   fi
 }
 
-emit_deploy_rbac() {
-  local ns="$1"
-  cat <<EOF
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: ${ns}-deploy
-  namespace: ${ns}
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: ${ns}-deploy
-  namespace: ${ns}
-rules:
+deploy_rules() {
+  cat <<'EOF'
   - apiGroups: [""]
     resources: ["pods", "services", "secrets", "configmaps", "persistentvolumeclaims"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
@@ -135,6 +123,26 @@ rules:
   - apiGroups: ["kinda.rocks"]
     resources: ["databases"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+EOF
+}
+
+# emit_deploy_rbac <namespace> [what prints its rules]
+emit_deploy_rbac() {
+  local ns="$1"
+  cat <<EOF
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ${ns}-deploy
+  namespace: ${ns}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ${ns}-deploy
+  namespace: ${ns}
+rules:
+$("${2:-deploy_rules}")
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -192,6 +200,14 @@ namespace_managed() {
   kubectl get namespace "$1" -o jsonpath='{.metadata.labels.push\.slopkit\.dev/managed}' 2>/dev/null || true
 }
 
+# An error is not a no: that would give a stranger the key of an ordinary app.
+is_personal() {
+  local label
+  label="$(kubectl get namespace "$1" --ignore-not-found \
+    -o jsonpath='{.metadata.labels.push\.slopkit\.dev/personal}')" || die "cannot read the namespaces"
+  [ "$label" = "true" ]
+}
+
 ensure_app() {
   local adopt=0 app="${1:-}"
   if [ "$app" = "--adopt" ]; then
@@ -200,6 +216,10 @@ ensure_app() {
   fi
   validate_app "$app"
   require_admin_kubeconfig
+  # With the rights of an ordinary app its key would be a stranger's way in.
+  if is_personal "$app"; then
+    invalid "'${app}' is an app of somebody's own: new-personal-app gives it its key"
+  fi
 
   if kubectl get namespace "$app" >/dev/null 2>&1; then
     if [ "$(namespace_managed "$app")" != "true" ] && [ "$adopt" != "1" ]; then
@@ -234,6 +254,11 @@ ensure_preview() {
 
   if ! kubectl get namespace "$app" >/dev/null 2>&1; then
     die "app namespace '${app}' does not exist; provision the app first (push-provisioner provision-app ${app})"
+  fi
+
+  # Its copy would stand in a namespace that holds nothing back.
+  if is_personal "$app"; then
+    invalid "'${app}' is an app of somebody's own, and those have no previews"
   fi
 
   if kubectl get namespace "$preview" >/dev/null 2>&1; then
@@ -415,10 +440,10 @@ ingress_hosts() {
   kubectl get ingress -A -o jsonpath='{range .items[*]}{.metadata.namespace}{range .spec.rules[*]}{" "}{.host}{end}{"\n"}{end}'
 }
 
-# new-app <app> <repository id> [host...]
-# provision-app for a name and hosts that nobody has. The namespace says for
-# which repository it was made, and only that one gets its key again.
-new_app() {
+# claim_name <app> <repository id> [host...]
+# Ends with `taken` when the name or a host is somebody else's. Prints the
+# namespace when this repository has it already.
+claim_name() {
   local app="${1:-}" repository="${2:-}" found hosts ns used host
   validate_dns_label "$app" "app name"
   [[ "$repository" =~ ^[A-Za-z0-9-]+$ ]] || invalid "invalid repository id"
@@ -448,7 +473,15 @@ new_app() {
       fi
     done
   done <<<"$hosts"
+  printf '%s' "${found%% *}"
+}
 
+# new-app <app> <repository id> [host...]
+# provision-app for a name and hosts that nobody has. The namespace says for
+# which repository it was made, and only that one gets its key again.
+new_app() {
+  local app="${1:-}" repository="${2:-}" found
+  found="$(claim_name "$@")"
   # `create`, not `apply`: it fails when somebody else was faster, and a later
   # `apply` without the annotation leaves it alone.
   if [ -z "$found" ]; then
@@ -466,6 +499,9 @@ EOF
   fi
   provision_app "$app"
 }
+
+# shellcheck source=server-vm/provisioner/personal-app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/personal-app.sh"
 
 k3s_bin() {
   if [ -n "${PUSH_K3S_BIN:-}" ] && [ -x "${PUSH_K3S_BIN}" ]; then
@@ -524,6 +560,8 @@ Usage: provision-app.sh <command> [args]
   provision-app [--adopt] <app>   ensure the app and print its production kubeconfig
   new-app <app> <repository id> [host...]
                                   provision-app for a name and hosts nobody has
+  new-personal-app <app> <repository id> <registry path> <host...>
+                                  the same for a stranger, in a closed namespace
   ensure-preview <app> <preview>
   preview-credential <app> <preview>
   copy-data <app> <preview> [--fresh]
@@ -544,6 +582,7 @@ case "$command" in
   ensure-app) ensure_app "$@" ;;
   provision-app) provision_app "$@" ;;
   new-app) new_app "$@" ;;
+  new-personal-app) new_personal_app "$@" ;;
   ensure-preview) ensure_preview "$@" ;;
   preview-credential) preview_credential "$@" ;;
   copy-data) copy_data "$@" ;;

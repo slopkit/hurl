@@ -72,6 +72,17 @@ jq -e '.metadata.labels | has("app") | not' "$WORKDIR/created" >/dev/null || fai
 [ "$(tail -n 1 "$WORKDIR/log")" = "kubectl delete pod pull-first-web -n shop --ignore-not-found --wait=false" ] || fail "its pod should go"
 echo "ok: the image comes while the old pod runs"
 
+jq -e '.spec | has("hostUsers") or has("securityContext") or has("runtimeClassName") | not' "$WORKDIR/created" >/dev/null || fail "an ordinary app has no such rules"
+reset
+jq '(.. | objects | select(has("containers"))) += {hostUsers: false, runtimeClassName: "push-personal", securityContext: {seccompProfile: {type: "RuntimeDefault"}}}' \
+  "$WORKDIR/manifest.json" >"$WORKDIR/closed.json" && mv "$WORKDIR/closed.json" "$WORKDIR/manifest.json"
+run
+jq -e '.spec.hostUsers == false and .spec.securityContext.seccompProfile.type == "RuntimeDefault"
+  and .spec.runtimeClassName == "push-personal"
+  and .spec.containers[0].securityContext == {allowPrivilegeEscalation: false, capabilities: {drop: ["NET_RAW"]}}' "$WORKDIR/created" >/dev/null \
+  || fail "the cluster would refuse the pod of a personal app: $(cat "$WORKDIR/created") $OUT"
+echo "ok: a personal app's pod keeps the rules of its namespace"
+
 reset
 { waiting ErrImagePull; waiting ContainerCreating; ended StartError; } >"$WORKDIR/states"
 run

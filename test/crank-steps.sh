@@ -50,6 +50,7 @@ const env = [secrets.SESSION_KEY] as const, files = ["SESSION_KEY"], domain = "e
 export const live = workflow("Live").step({ live: deploy({ url: "https://shop.example.com", domain, push, files }, { use: { kubeconfig: secrets.LIVE }, env }) });
 export const copy = workflow("Copy").step({ copy: preview({ domain, push, kubeconfig: secrets.TRY, manifest: "try.nix", env, files }) });
 export const newest = workflow("Newest").step({ copy: preview({ domain, push: "main" }) });
+export const theirs = workflow("Theirs").step({ live: deploy({ url: "https://shop.example.com", domain, push, from: "else/tools" }, { use: { kubeconfig: secrets.LIVE } }) });
 export const usual = workflow("Usual").step({ copy: preview({ domain }) });
 TS
 crank sync
@@ -66,7 +67,11 @@ assert_eq "deploy" "$(run live live)" $'deploy preview-thread-fix-0a1b deploy.ni
 assert_eq "preview" "$(run copy copy)" $'deploy review/thread-fix-0a1b try.nix example.com [] SESSION_KEY 5 1\n"https://shop-rev-fix.example.com"'
 assert_eq "when its data was copied" "$(crank status --json | jq -cS '.attempts[-1].out')" '{"dataCopiedAt":"never","url":"https://shop-rev-fix.example.com"}'
 assert_eq "the scripts of the version that was named" "$(run newest copy)" '"no"'
+# Push of somebody else, and none of one's own.
+mkdir "$WORKDIR/pile/else" && mv "$push" "$WORKDIR/pile/else/tools.git"
+assert_eq "deploy with the Push of another Organisation" "$(run theirs live)" $'deploy preview-thread-fix-0a1b deploy.nix example.com []  4 0\n"up"'
 plan="$(crank show --json)"
+assert_eq "which is none of the repositories that the step reads" "$(jq -c '[.. | .reads? // empty] | unique' <<<"$plan")" '[["push"]]'
 for what in sleep stop; do
   assert_eq "a preview has run-pile.sh $what" "$(jq -r --arg what "$what" '[.. | .actions? // empty | .[$what] | [.. | .value? // empty] | index($what) != null] | unique | .[]' <<<"$plan")" true
   assert_eq "$what has the secrets of the app" "$(jq -c --arg what "$what" '[.. | .copy? // empty | .actions? // empty | .[$what] | [.. | .secret? // empty]] | max' <<<"$plan")" '["SESSION_KEY","TRY"]'

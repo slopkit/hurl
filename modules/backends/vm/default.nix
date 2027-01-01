@@ -83,6 +83,7 @@ let
       app.domain != null || app.extraDomains != [ ]
     ) "app.domain and app.extraDomains are not used on a VM: whoever deploys it picks the address"
     ++ refuse app.sso.enable (noVm "app.sso")
+    ++ refuse app.personal (noVm "app.personal")
     ++ refuse app.cors.enable (noVm "app.cors")
     ++ refuse (
       app.postgres.instance != "postgres-main"

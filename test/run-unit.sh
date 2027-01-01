@@ -23,6 +23,7 @@ tests=(
   test/provision-server.sh
   test/new-apps.sh
   test/preview-data.sh
+  test/personal-backup.sh
   test/preview-files.sh
   test/pull-first.sh
   test/populate-static-s3.sh
