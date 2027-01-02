@@ -148,13 +148,14 @@ class Tests(unittest.TestCase):
         file = os.path.join(self.dir, "v", "empty")
         os.mkdir(os.path.dirname(file))
         open(file, "w").close()
-        for i in range(30):
+        # ext4 takes 4 KB for a file. btrfs, where the volumes are, takes megabytes.
+        for i in range(2):
             os.setxattr(file, f"user.{i}", b"x" * 1000)
         files, size = self.measure()
         self.assertEqual(files, 1)
-        self.assertGreater(size, 30_000)
-        small = {**LIMITS, "megabytes": 0.02}
-        refuses(self, "more than 0.02 MB", backup.measure, self.dir, ["v"], small, backup.Budget(1))
+        self.assertGreater(size, 2000)
+        small = {**LIMITS, "megabytes": 0.001}
+        refuses(self, "more than 0.001 MB", backup.measure, self.dir, ["v"], small, backup.Budget(1))
 
     def test_long_paths_do_not_take_the_memory(self):
         place = os.open(self.dir, os.O_RDONLY)
