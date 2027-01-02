@@ -262,6 +262,29 @@ assert_contains "its name says so" "$(personal_app '{ name = "shop"; }' || true)
 assert_contains "no static sites" "$(personal_app '{ type = "static"; }' || true)" 'app.type has to be'
 assert_contains "no images of others" "$(personal_app '{ components.web.image = "docker.io/library/nginx"; }' || true)" "needs a dockerfile"
 
+# The server of such apps, with this k3s. Says what is wrong, and what of it is on the node.
+personal_host() {
+  nix eval --impure --json --expr "
+    let
+      push = builtins.getFlake \"${ROOT}\";
+      inherit (push.inputs.nixpkgs) lib;
+      about = lib.filter (lib.hasInfix \"personal\");
+      host = (lib.nixosSystem { system = \"x86_64-linux\"; modules = [ \"\${push}/server-vm/provisioner.nix\" ({ pkgs, ... }: {
+        system.stateVersion = \"26.05\";
+        services.k3s = { enable = true; package = pkgs.k3s // { version = \"$1\"; }; };
+        push.provision = { enable = true; newApps.personal = { enable = $2; registry = \"code.example.com\"; domains = [ \"example.app\" ]; backup.enable = false; }; };
+      }) ]; }).config;
+    in {
+      wrong = about (map (a: a.message) (lib.filter (a: !a.assertion) host.assertions));
+      here = about (lib.attrNames host.systemd.services ++ lib.attrNames host.environment.etc);
+      k3s = host.systemd.services.k3s.restartTriggers != [ ];
+    }
+  " 2>&1
+}
+assert_contains "no personal apps where Pod Security lets probes ask any address" "$(personal_host 1.33.4+k3s1 true)" '"wrong":["push.provision.newApps.personal needs k3s 1.34 or newer."]'
+assert_contains "a new k3s will do" "$(personal_host 1.34.0+k3s1 true)" '"here":["push-personal","push-personal/runc"],"k3s":true,"wrong":[]'
+assert_contains "without personal apps there is nothing of them on the node" "$(personal_host 1.34.0+k3s1 false)" '"here":[],"k3s":false,"wrong":[]'
+
 # Every object carries the label a deploy prunes by, with its namespace as the
 # value, and no pod template or selector gains a label (a rollout would restart
 # and a selector is immutable). ci/apply-manifests.sh names the label and the
