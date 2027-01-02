@@ -434,6 +434,15 @@ pkgs.testers.runNixOSTest {
         said = cluster.fail(shop + """patch pvc late --type=merge -p '{"spec":{"volumeName":"theirs"}}' 2>&1""")
         assert "nobody chooses the volumeName" in said, said
         cluster.succeed(shop + "label pvc late a=b")
+        # Nor does the cluster choose an old one for it that nobody uses.
+        old = {"storageClassName": "old", "accessModes": ["ReadWriteOnce"]}
+        write("theirs", {"apiVersion": "v1", "kind": "PersistentVolume", "metadata": {"name": "theirs"}, "spec": {**old, "capacity": {"storage": "1Gi"}, "hostPath": {"path": "/home/theirs"}}})
+        write("old", {**volume(**old), "metadata": {"name": "old"}})
+        cluster.succeed("kubectl create -f theirs.json", shop + "create -f old.json")
+        cluster.wait_until_succeeds("kubectl get pv theirs -o jsonpath='{.spec.claimRef.name}' | grep old", timeout=60)
+        cluster.succeed("sleep 5")
+        assert cluster.succeed(shop + "get pvc old -o jsonpath='{.status.phase} {.spec.volumeName}'").strip() == "Pending"
+        cluster.succeed(shop + "delete pvc old", "kubectl delete pv theirs")
         for what in ("provision-app", "ensure-app", "ensure-app --adopt"):
             assert "somebody's own" in cluster.fail(f"push-provisioner {what} p-shop 2>&1")
         # With such a name Traefik would take its Service `shop` for the one of p-shop.

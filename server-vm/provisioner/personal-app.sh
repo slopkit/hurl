@@ -188,7 +188,7 @@ spec:
     # The cluster's own controller writes down which volume it found.
     - expression: >-
         request.operation == 'CREATE' || object.spec.?volumeName == oldObject.spec.?volumeName
-        || request.userInfo.username in ['system:serviceaccount:kube-system:persistent-volume-binder', 'system:kube-controller-manager']
+        || object.spec.volumeName == 'pvc-' + object.metadata.uid
       message: "volumes are new ones: nobody chooses the volumeName"
     - expression: >-
         request.operation != 'CREATE' || (!has(object.spec.volumeName) && !has(object.spec.selector)
