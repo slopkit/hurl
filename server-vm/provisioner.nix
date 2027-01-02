@@ -281,6 +281,12 @@ in
         assertion = !cfg.newApps.personal.enable || cfg.newApps.personal.domains != [ ];
         message = "push.provision.newApps.personal needs a domain.";
       }
+      {
+        # Before that, Pod Security let a probe ask any address, from the node.
+        assertion =
+          !cfg.newApps.personal.enable || lib.versionAtLeast config.services.k3s.package.version "1.34";
+        message = "push.provision.newApps.personal needs k3s 1.34 or newer.";
+      }
     ];
 
     environment.systemPackages = [

@@ -358,8 +358,11 @@ EOF
   if [ -z "$ca" ]; then
     ca="$(admin_ca_data)"
   fi
-  printf '%s' "$token" | base64 -d >/dev/null 2>&1 || die "token Secret ${namespace}/${secret} has no decodable token"
-  write_kubeconfig "$(printf '%s' "$token" | base64 -d)" "$ca" "$namespace"
+  token="$(printf '%s' "$token" | base64 -d 2>/dev/null)" || die "token Secret ${namespace}/${secret} has no decodable token"
+  # The app's own key can write into this Secret, and a kubeconfig can name
+  # programs that whoever uses it runs.
+  [[ "$token" =~ ^[A-Za-z0-9._-]+$ ]] || die "token Secret ${namespace}/${secret} holds something else than a token"
+  write_kubeconfig "$token" "$ca" "$namespace"
 }
 
 issue_kubeconfig() {
@@ -446,6 +449,7 @@ ingress_hosts() {
 claim_name() {
   local app="${1:-}" repository="${2:-}" found hosts ns used host
   validate_dns_label "$app" "app name"
+  validate_dns_label "${app}-deploy" "service account"
   [[ "$repository" =~ ^[A-Za-z0-9-]+$ ]] || invalid "invalid repository id"
   shift 2
   if is_reserved_name "$app"; then
@@ -476,6 +480,23 @@ claim_name() {
   printf '%s' "${found%% *}"
 }
 
+# stands_apart <app> <true for an app of somebody's own>
+# Traefik calls what an Ingress leads to `<namespace>-<Service>-<port>`, with one
+# dash for many. Of two with the same name the last one gets the visitors of both:
+# the Service `b-web` of `p-a` would be `web` of `p-a-b`. So no stranger's name goes
+# on where another name ends, in either direction.
+stands_apart() {
+  local app spaces ns personal
+  app="$(tr -s - <<<"$1")"
+  spaces="$(kubectl get namespace -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.labels.push\.slopkit\.dev/personal}{"\n"}{end}' \
+    | tr -s -)" || die "cannot read the namespaces"
+  while read -r ns personal; do
+    if [[ "${2:-$personal}" == true && ("$app-" == "$ns-"* || "$ns-" == "$app-"*) ]]; then
+      taken "The name '${1}' is too close to '${ns}', which is in use: one goes on where the other ends."
+    fi
+  done <<<"$spaces"
+}
+
 # new-app <app> <repository id> [host...]
 # provision-app for a name and hosts that nobody has. The namespace says for
 # which repository it was made, and only that one gets its key again.
@@ -485,6 +506,7 @@ new_app() {
   # `create`, not `apply`: it fails when somebody else was faster, and a later
   # `apply` without the annotation leaves it alone.
   if [ -z "$found" ]; then
+    stands_apart "$app"
     kubectl create -f - >&2 <<EOF
 apiVersion: v1
 kind: Namespace

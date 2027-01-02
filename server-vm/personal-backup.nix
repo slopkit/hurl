@@ -46,6 +46,14 @@ let
       exec python3 -I ${./provisioner/personal-backup.py} "$@"
     '';
   };
+  # No snapshot holds on to deleted files for longer than the backup runs. Whoever
+  # has the lock still reads it.
+  after = pkgs.writeShellScript "push-personal-backup-after" ''
+    if [ -e ${snapshots}/now ]; then
+      ${pkgs.util-linux}/bin/flock --nonblock --conflict-exit-code 0 ${snapshots}/lock \
+        ${pkgs.btrfs-progs}/bin/btrfs subvolume delete ${snapshots}/now
+    fi
+  '';
 in
 {
   options.push.provision.newApps.personal.backup = {
@@ -86,7 +94,7 @@ in
       description = ''
         File with the main password, 32 characters or more, from which the one of
         each app is made. Keep a copy elsewhere: **without it nobody can read the
-        backups**, and with another one all of them begin anew.
+        backups**, and with another one every backup fails.
       '';
     };
 
@@ -149,6 +157,7 @@ in
       after = [
         "k3s.service"
         "network-online.target"
+        "push-personal-backup-after.service"
       ];
       wants = [ "network-online.target" ];
       unitConfig.RequiresMountsFor = [ cfg.volumes ];
@@ -157,12 +166,8 @@ in
       serviceConfig = {
         Type = "oneshot";
         ExecStart = "${lib.getExe cli} run";
-        # When it was killed, so that no snapshot holds on to deleted files.
-        ExecStopPost = pkgs.writeShellScript "push-personal-backup-after" ''
-          if [ -e ${snapshots}/now ]; then
-            ${pkgs.btrfs-progs}/bin/btrfs subvolume delete ${snapshots}/now
-          fi
-        '';
+        # When it was killed.
+        ExecStopPost = after;
         StateDirectory = "push-personal-backup";
         StateDirectoryMode = "0700";
         TimeoutStartSec = "${toString ((personal.most + 1) * cfg.minutes * 2)}min";
@@ -206,6 +211,17 @@ in
         RestrictRealtime = true;
         SystemCallArchitectures = "native";
         UMask = "0077";
+      };
+    };
+
+    # When the machine went off halfway. tmpfiles cannot delete a read-only snapshot.
+    systemd.services.push-personal-backup-after = {
+      description = "Takes away what a backup of personal apps left behind";
+      wantedBy = [ "multi-user.target" ];
+      unitConfig.RequiresMountsFor = [ snapshots ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = after;
       };
     };
   };

@@ -533,9 +533,9 @@ The same request makes it, when the token has the claim `personal` = true and
 
 | | |
 |---|---|
-| Name and hosts | `p-…`, and one to three hosts directly below `domains` |
+| Name and hosts | `p-…`, and one to three hosts directly below `domains`. Next to `p-shop` there is no `p-shop-two`: Traefik could take a Service of the one for a Service of the other |
 | Network | In: Traefik. Out: DNS and the internet. No other app, no service of the cluster, not the Kubernetes API, no private address and none of the nodes, the public one included |
-| What its key can make | Deployments, pods, Services of type ClusterIP, Ingresses for its own hosts, volumes, secrets, config maps. No databases, buckets or Middlewares |
+| What its key can make | Deployments, pods, Services of type ClusterIP, Ingresses for its own hosts, volumes, secrets, config maps. No databases, buckets or Middlewares, and no `affinity`, which could keep every other app off the node |
 | Containers | Only images below its own registry path. Root in them is nobody on the node (`hostUsers: false`), with the seccomp profile of the container runtime, without raw sockets, and Pod Security `baseline` |
 | Limits | 2 CPUs, 2 GB of memory, 10 pods, 3 volumes of 10 GB together |
 | Volumes | New ones. Nobody chooses an existing one, neither at the start nor later |
@@ -607,8 +607,8 @@ nor its deploy key can meet a key of the store.
 |---|---|
 | What | The volumes of each app, all as of one moment. Databases are as after a power cut, which SQLite and Postgres repair when they start. Not the app's secrets and not its images: the next deploy brings them |
 | Where | `<to>/<app>.<uid of its namespace>`, a repository for each app with a password of its own. An app that is deleted and made again under the same name begins a new one |
-| How long | The last 3, one for each of 7 days and one for each of 4 weeks. 30 days after an app is deleted (`days`), its backups go too |
-| Limits | 10 GB and 500,000 files for each app, an hour for its backup, and three times its 10 GB in the store. An app that changes everything each day keeps only its last 3 backups |
+| How long | The last 3, one for each of 7 days and one for each of 4 weeks. 30 days after an app is deleted (`days`), its backups go too, and the old versions in the bucket when its own rule says so |
+| Limits | 10 GB (holes in files and extended attributes count) and 500,000 files for each app, an hour for its backup, and three times its 10 GB in the store. An app that changes everything each day keeps only its last 3 backups |
 | What is not saved | An app beyond its limit, and a subvolume of btrfs that an app made in its volume. The app gets no new backup then, and is reported |
 
 It needs a volume directory on **btrfs** (`volumes`, k3s's local storage). What these apps
@@ -630,7 +630,8 @@ it. On another file system nothing is saved, and that is reported.
 
 **When one fails** the unit fails, and the next app gets its turn. Each app has an entry in
 the ConfigMap `push-personal-backups` in `kube-system`, with `saved`, `problem` and `note`,
-for whatever watches your cluster. Look at `saved`, too: a node that is off reports nothing.
+for whatever watches your cluster. `all` is about the store, and its `at` is when the
+program ran last. Look at `saved` and at that `at`, too: a node that is off reports nothing.
 
 **Put one back.** On the node, as root. All that the app stores is replaced:
 
@@ -647,13 +648,20 @@ for whatever watches your cluster. Look at `saved`, too: a node that is off repo
 - **The app was deleted:** let its owner deploy it again, and stop it. Then `restore p-shop
   --from p-shop.<old uid>`. Only the repository that the backup came from can get it. A
   repository that was deleted and made again under that name may be somebody else's: ask first.
-- **The node is gone:** on any machine with restic, the key and the main password. The
-  password of an app is made from the main one and the name of its repository:
+- **The node is gone, and there is a new one** with the same bucket, key and main password:
+  as for an app that was deleted. `list` shows what the old node saved. The new one does not
+  know when those apps ended, so it never erases these backups.
+- **There is no node:** on any machine with restic, rclone and python3, the key, and the main
+  password in a file `main-password`. The password of an app is made from the main one and
+  the name of its repository. `lsf` shows those names, and `snapshots` which folder is which
+  volume:
 
 ```console
+$ export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… AWS_DEFAULT_REGION=…
+$ rclone lsf --s3-provider Other --s3-env-auth --s3-region "$AWS_DEFAULT_REGION" --s3-endpoint https://s3.example.com :s3:personal-apps
 $ id=p-shop.0b5c…
 $ export RESTIC_PASSWORD="$(python3 -c "import hmac, sys; print(hmac.digest(sys.stdin.read().strip().encode(), sys.argv[1].encode(), 'sha256').hex())" "$id" < main-password)"
-$ export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…
+$ restic -r "s3:https://s3.example.com/personal-apps/$id" snapshots
 $ restic -r "s3:https://s3.example.com/personal-apps/$id" restore latest --target back
 ```
 

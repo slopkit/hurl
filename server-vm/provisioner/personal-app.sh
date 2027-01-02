@@ -19,6 +19,11 @@
 #                               open: its first moment, and IPv6
 #                               (../personal-host.nix)
 #
+# With the policies that is the level `restricted`, but for two things. Most images
+# start as root and change owners and users then, so containers may run as root
+# (`runAsNonRoot`) and keep the other capabilities of `baseline`. With
+# `hostUsers: false` both count inside of the pod only.
+#
 # The namespace names its hosts and the place of its images in annotations. Its
 # key cannot change those.
 PERSONAL_LABEL="push.slopkit.dev/personal"
@@ -111,6 +116,10 @@ spec:
         (!has(variables.pod.priorityClassName) || variables.pod.priorityClassName == '')
         && !has(variables.pod.resourceClaims)
       message: "no priorityClassName or resourceClaims"
+    # The scheduler keeps every pod that a running one has anti-affinity to off its
+    # node, whatever the namespace: no app here could start again.
+    - expression: "!has(variables.pod.affinity)"
+      message: "no affinity"
     - expression: "has(variables.pod.runtimeClassName) && variables.pod.runtimeClassName == 'push-personal'"
       message: "pods need `runtimeClassName: push-personal`, with which the node watches over their network"
 ---
@@ -181,10 +190,11 @@ spec:
         operations: ["CREATE", "UPDATE"]
         resources: ["persistentvolumeclaims"]
   validations:
-    # The cluster's own controller writes down which volume it found.
+    # The cluster writes down which volume it found. That may be an old one that
+    # nobody uses, but one made for this claim has the claim's id in its name.
     - expression: >-
         request.operation == 'CREATE' || object.spec.?volumeName == oldObject.spec.?volumeName
-        || request.userInfo.username in ['system:serviceaccount:kube-system:persistent-volume-binder', 'system:kube-controller-manager']
+        || object.spec.volumeName == 'pvc-' + object.metadata.uid
       message: "volumes are new ones: nobody chooses the volumeName"
     - expression: >-
         request.operation != 'CREATE' || (!has(object.spec.volumeName) && !has(object.spec.selector)
@@ -193,7 +203,8 @@ spec:
       message: "volumes are new ones: no volumeName, selector, dataSource or empty storageClassName"
 EOT
   local kind
-  for kind in pods ingresses services volumes; do
+  # Ingresses last: personal_is_closed waits for that one.
+  for kind in pods services volumes ingresses; do
     cat <<EOT
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -349,6 +360,7 @@ new_personal_app() {
   if [ -n "$found" ] && ! is_personal "$app"; then
     taken "The name '${app}' is in use on the cluster."
   fi
+  [ -n "$found" ] || stands_apart "$app" true
   closed="$(personal_closed)"
 
   emit_personal_policies | apply_from_stdin >&2

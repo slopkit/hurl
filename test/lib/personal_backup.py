@@ -6,9 +6,12 @@ import importlib.util
 import io
 import json
 import os
+import signal
 import subprocess
+import sys
 import tempfile
 import time
+import tracemalloc
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -113,6 +116,10 @@ class Tests(unittest.TestCase):
         self.assertIn("another claim", backup.apps_of(cluster, VOLUMES)["p-a"].problem)
         cluster.claims[0]["spec"]["volumeName"] = "pv-gone"
         self.assertIsNotNone(backup.apps_of(cluster, VOLUMES)["p-a"].problem)
+        # While a pod uses it, one that somebody deleted stays, and so does what it stores.
+        cluster = Cluster()
+        cluster.claims[0]["metadata"]["deletionTimestamp"] = "2027-01-01T00:00:00Z"
+        self.assertEqual(backup.apps_of(cluster, VOLUMES)["p-a"].volumes, {"data": "pvc-a"})
         cluster.claims[0]["spec"] = {}
         self.assertEqual((backup.apps_of(cluster, VOLUMES)["p-a"].problem, backup.apps_of(cluster, VOLUMES)["p-a"].volumes), (None, {}))
 
@@ -125,7 +132,7 @@ class Tests(unittest.TestCase):
         os.symlink("/", os.path.join(volume, "all"))
         os.symlink("/dev/zero", os.path.join(volume, "endless"))
         os.mkfifo(os.path.join(volume, "waits"))
-        self.assertEqual(self.measure(), (3, 0))
+        self.assertEqual(self.measure(), (3, len("/" + "/dev/zero")))
         with open(os.path.join(volume, "holes"), "wb") as file:
             file.truncate(2**40)
         refuses(self, "more than 1 MB", self.measure)
@@ -136,6 +143,42 @@ class Tests(unittest.TestCase):
         os.rename(volume, volume + "2")
         os.symlink("v2", volume)
         refuses(self, "no directory", self.measure)
+
+    def test_attributes_count(self):
+        file = os.path.join(self.dir, "v", "empty")
+        os.mkdir(os.path.dirname(file))
+        open(file, "w").close()
+        for i in range(30):
+            os.setxattr(file, f"user.{i}", b"x" * 1000)
+        files, size = self.measure()
+        self.assertEqual(files, 1)
+        self.assertGreater(size, 30_000)
+        small = {**LIMITS, "megabytes": 0.02}
+        refuses(self, "more than 0.02 MB", backup.measure, self.dir, ["v"], small, backup.Budget(1))
+
+    def test_long_paths_do_not_take_the_memory(self):
+        place = os.open(self.dir, os.O_RDONLY)
+        for name in ["v", *["d" * 200] * 17]:
+            os.mkdir(name, dir_fd=place)
+            inner = os.open(name, os.O_RDONLY, dir_fd=place)
+            os.close(place)
+            place = inner
+        for i in range(5000):
+            os.mkdir(str(i), dir_fd=place)
+        os.close(place)
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        files, _ = backup.measure(self.dir, ["v"], {**LIMITS, "files": 9000}, backup.Budget(1))
+        self.assertEqual(files, 5017)
+        # Their paths alone are 17 MB.
+        self.assertLess(tracemalloc.get_traced_memory()[1], 4_000_000)
+
+    def test_a_subvolume_is_no_empty_volume(self):
+        os.mkdir(os.path.join(self.dir, "v"))
+        was = backup.LEFT_OUT
+        self.addCleanup(setattr, backup, "LEFT_OUT", was)
+        backup.LEFT_OUT = os.lstat(os.path.join(self.dir, "v")).st_ino
+        refuses(self, "is a subvolume", self.measure)
 
     def test_live_files_are_never_read(self):
         def enter():
@@ -151,7 +194,7 @@ class Tests(unittest.TestCase):
         cluster = Cluster()
         a, b = (f"p-{n}.{uid(i)}" for i, n in enumerate("ab"))
         reports, store = self.reports(cluster), Store(a, b)
-        reports.apps = {id: {"name": id[:3], "saved": "2026-12-31T21:00:00Z", "problem": None, "note": None} for id in (a, b)}
+        reports.apps = {id: {"name": id[:3], "at": "2026-12-31T21:00:00Z", "saved": "2026-12-31T21:00:00Z", "problem": None, "note": None} for id in (a, b)}
         del cluster.spaces[0]
         apps = backup.apps_of(cluster, VOLUMES)
         backup.erase_gone(store, reports, apps, 30)
@@ -163,6 +206,8 @@ class Tests(unittest.TestCase):
             backup.erase_gone(store, reports, apps, 30)
             if store.broken:
                 self.assertIn("could not be erased", reports.apps[a]["problem"])
+                # A watcher skips what was said days ago.
+                self.assertLess(backup.age(reports.apps[a]["at"]), 60)
                 store.broken = False
                 backup.erase_gone(store, reports, apps, 30)
             self.assertEqual(store.erased, erased)
@@ -189,6 +234,62 @@ class Tests(unittest.TestCase):
         a, b = reports.apps.values()
         self.assertEqual((a["saved"], a["problem"]), (None, "the program broke: ZeroDivisionError"))
         self.assertTrue(b["saved"] and not b["problem"])
+
+    def night(self, cluster, store):
+        """The whole program, but for the snapshot and restic. Gives its exit code and who was saved."""
+        saved = []
+        for name, value in {
+            "Cluster": lambda _: cluster, "Store": lambda _: store, "Snapshot": lambda *_: contextlib.nullcontext(self.dir),
+            "save": lambda _, app, *more: saved.append(app.name),
+        }.items():
+            self.addCleanup(setattr, backup, name, getattr(backup, name))
+            setattr(backup, name, value)
+        return backup.run({"state": self.dir, "volumes": VOLUMES, "snapshots": self.dir, "limits": {**LIMITS, "minutes": 1}, "days": 30}), saved
+
+    def test_a_volume_elsewhere_is_reported_also_when_there_is_no_other(self):
+        cluster = Cluster()
+        for disk in cluster.disks:
+            disk["spec"]["hostPath"]["path"] = "/etc"
+        self.assertEqual(self.night(cluster, Store()), (1, []))
+        self.assertEqual([said["problem"] for id, said in cluster.said.items() if id != "all"], [f"a volume is not in {VOLUMES}"] * 2)
+
+    def test_a_cluster_that_does_not_answer_for_a_moment(self):
+        cluster = Cluster()
+        tell, tries = cluster.tell, []
+
+        def once(*args):
+            tries.append(args)
+            if len(tries) == 1:
+                raise backup.Failed("kubectl 1")
+            tell(*args)
+
+        cluster.tell = once
+        self.assertEqual(self.night(cluster, Store()), (0, ["p-a", "p-b"]))
+        self.assertEqual(len(cluster.said), 3)
+
+    def test_a_terminal_that_goes_away(self):
+        settings = os.path.join(self.dir, "settings")
+        with open(settings, "w") as file:
+            json.dump({"snapshots": self.dir}, file)
+        for end in (signal.SIGHUP, signal.SIGTERM):
+            self.addCleanup(signal.signal, end, signal.getsignal(end))
+        self.addCleanup(setattr, sys, "argv", sys.argv)
+        self.addCleanup(setattr, backup, "restore", backup.restore)
+        self.addCleanup(os.environ.pop, "PUSH_PERSONAL_BACKUP")
+        os.environ["PUSH_PERSONAL_BACKUP"], sys.argv = settings, ["backup", "restore", "p-a"]
+        cleaned = []
+
+        def restore(*_):
+            try:
+                os.kill(os.getpid(), signal.SIGHUP)
+                time.sleep(5)
+            finally:
+                cleaned.append(True)
+
+        backup.restore = restore
+        with self.assertRaises(SystemExit):
+            backup.main()
+        self.assertEqual(cleaned, [True])
 
     def test_the_store(self):
         settings = {"to": "s3:https://s3.example.com/personal/apps", "region": "r"}
