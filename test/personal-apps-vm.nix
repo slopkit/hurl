@@ -72,6 +72,7 @@ pkgs.testers.runNixOSTest {
     ];
     environment.systemPackages = [
       pkgs.restic
+      pkgs.rclone
       pkgs.python3
     ];
     services.garage = {
@@ -601,9 +602,20 @@ pkgs.testers.runNixOSTest {
         assert "kept" in cluster.succeed(shop + "exec deploy/p-shop -- cat /data/file")
         two("keeper", ["sleep", "100000"])
         assert "theirs" in cluster.succeed("kubectl -n p-two exec keeper -- cat /data/file")
-        # And without this machine: the store, the main password and restic.
-        outside.succeed(restic(ids["p-two"], password(ids["p-two"])) + "restore latest --target /root/back")
-        outside.succeed("grep theirs /root/back/*/file")
+        # And without this machine: what docs/guide.md says for that, word by word.
+        guide = open("${../docs/guide.md}").read().split("**There is no node:**")[1].split("```console")[1].split("```")[0]
+        for said, here in {
+            "ID=…": f"ID={store['key']}", "KEY=…": f"KEY={store['secret']}", "REGION=…": "REGION=garage",
+            "https://s3.example.com": "http://203.0.113.1:3900", "personal-apps": "personal/apps", "p-shop.0b5c…": ids["p-two"],
+        }.items():
+            assert said in guide, said
+            guide = guide.replace(said, here)
+        guide = "set -e\n" + "\n".join(line.removeprefix("$ ") for line in guide.splitlines())
+        outside.succeed(f"mkdir /root/away; echo {store['password']} > /root/away/main-password; cat > /root/away/guide.sh <<'END'\n{guide}\nEND")
+        said = outside.succeed("cd /root/away && bash guide.sh 2>&1")
+        print(said)
+        assert all(id + "/" in said for id in ids.values()) and "claim:data=" in said, said
+        outside.succeed("grep theirs /root/away/back/*/file")
 
     with subtest("it does not take more of the store than its share"):
         for day in range(12, 20):
@@ -629,6 +641,19 @@ pkgs.testers.runNixOSTest {
         cluster.wait_until_succeeds("systemctl is-failed push-personal-backup", timeout=60)
         cluster.succeed("! test -e /home/k3s/push-personal-backup/now")
         assert not any(e["problem"] for e in backup().values())
+        # The machine went off while old backups were removed: that lock keeps everybody out.
+        held = restic(ids["p-shop"], password(ids["p-shop"]))
+        cluster.execute(f"{held} --limit-download 5 check --read-data >/dev/null 2>&1 & sleep 8; pkill -KILL restic")
+        assert "locked" in cluster.fail(f"{held} cat config 2>&1")
+        assert not any(e["problem"] for e in backup().values())
+        # What is left of a snapshot goes at the next boot, and not while somebody else uses it.
+        cluster.succeed("btrfs subvolume snapshot -r /home /home/k3s/push-personal-backup/now")
+        cluster.fail("flock /home/k3s/push-personal-backup/lock systemctl start push-personal-backup")
+        cluster.succeed("test -e /home/k3s/push-personal-backup/now/k3s/storage")
+        cluster.succeed("flock /home/k3s/push-personal-backup/lock systemctl start push-personal-backup-after")
+        cluster.succeed("test -e /home/k3s/push-personal-backup/now/k3s/storage")
+        cluster.succeed("systemctl is-enabled push-personal-backup-after; systemctl start push-personal-backup-after")
+        cluster.succeed("! test -e /home/k3s/push-personal-backup/now")
 
     with subtest("the backups of a deleted app stay for 30 days, and a new one of that name does not get them"):
         cluster.succeed("kubectl delete namespace p-two --timeout=120s")
