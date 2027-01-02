@@ -19,6 +19,11 @@
 #                               open: its first moment, and IPv6
 #                               (../personal-host.nix)
 #
+# With the policies that is the level `restricted`, but for two things. Most images
+# start as root and change owners and users then, so containers may run as root
+# (`runAsNonRoot`) and keep the other capabilities of `baseline`. With
+# `hostUsers: false` both count inside of the pod only.
+#
 # The namespace names its hosts and the place of its images in annotations. Its
 # key cannot change those.
 PERSONAL_LABEL="push.slopkit.dev/personal"
@@ -185,7 +190,8 @@ spec:
         operations: ["CREATE", "UPDATE"]
         resources: ["persistentvolumeclaims"]
   validations:
-    # The cluster's own controller writes down which volume it found.
+    # The cluster writes down which volume it found. That may be an old one that
+    # nobody uses, but one made for this claim has the claim's id in its name.
     - expression: >-
         request.operation == 'CREATE' || object.spec.?volumeName == oldObject.spec.?volumeName
         || object.spec.volumeName == 'pvc-' + object.metadata.uid
@@ -197,7 +203,8 @@ spec:
       message: "volumes are new ones: no volumeName, selector, dataSource or empty storageClassName"
 EOT
   local kind
-  for kind in pods ingresses services volumes; do
+  # Ingresses last: personal_is_closed waits for that one.
+  for kind in pods services volumes ingresses; do
     cat <<EOT
 ---
 apiVersion: admissionregistration.k8s.io/v1
