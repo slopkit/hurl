@@ -435,8 +435,25 @@ pkgs.testers.runNixOSTest {
         cluster.succeed(shop + "label pvc late a=b")
         for what in ("provision-app", "ensure-app", "ensure-app --adopt"):
             assert "somebody's own" in cluster.fail(f"push-provisioner {what} p-shop 2>&1")
-        # Its Deployment is held to the same when it changes.
-        cluster.fail(shop + "set image deployment/p-shop p-shop=${links}:1")
+        # With such a name Traefik would take its Service `shop` for the one of p-shop.
+        assert "too close" in cluster.fail("push-provisioner new-personal-app p-shop-p 4 code.example.com/eve/shop eve.example.app 2>&1")
+
+    with subtest("nor does it change what is there into that"):
+        things = {kind: cluster.succeed(shop + f"get {kind} -o name").split()[0] for kind in ("deployments", "replicasets", "pods", "services", "ingresses")}
+        image = json.dumps([{"op": "replace", "path": "/spec/template/spec/containers/0/image", "value": "${links}:1"}])
+        elsewhere = json.dumps([{"op": "replace", "path": "/spec/rules/0/host", "value": "links.example.com"}])
+        for kind, words, how in (
+            ("deployments", "images have to be", f"--type=json -p '{image}'"),
+            ("replicasets", "images have to be", f"--type=json -p '{image}'"),
+            ("pods", "images have to be", "--type=json -p '" + image.replace("/template/spec", "") + "'"),
+            ("services", "type ClusterIP", """-p '{"spec": {"type": "ExternalName", "externalName": "links.links.svc.cluster.local"}}'"""),
+            ("services", "externalIPs", """-p '{"spec": {"externalIPs": ["203.0.113.1"]}}'"""),
+            ("services", "need a selector", """--type=merge -p '{"spec": {"selector": null}}'"""),
+            ("ingresses", "answers at", f"--type=json -p '{elsewhere}'"),
+            ("ingresses", "no annotations", """-p '{"metadata": {"annotations": {"cert-manager.io/cluster-issuer": "default"}}}'"""),
+        ):
+            said = cluster.fail(shop + f"patch {things[kind]} {how} 2>&1")
+            assert words in said, f"{kind}: {said}"
 
     with subtest("other namespaces are as free as before"):
         for thing in (pod({"image": "docker.io/library/nginx"}, hostUsers=None, securityContext={}), ingress(host="else.example.com"), service(type="ExternalName", externalName="a.example.com")):

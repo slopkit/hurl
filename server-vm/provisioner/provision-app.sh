@@ -476,6 +476,23 @@ claim_name() {
   printf '%s' "${found%% *}"
 }
 
+# stands_apart <app> <true for an app of somebody's own>
+# Traefik calls what an Ingress leads to `<namespace>-<Service>-<port>`, with one
+# dash for many. Of two with the same name the last one gets the visitors of both:
+# the Service `b-web` of `p-a` would be `web` of `p-a-b`. So no stranger's name goes
+# on where another name ends, in either direction.
+stands_apart() {
+  local app spaces ns personal
+  app="$(tr -s - <<<"$1")"
+  spaces="$(kubectl get namespace -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.labels.push\.slopkit\.dev/personal}{"\n"}{end}' \
+    | tr -s -)" || die "cannot read the namespaces"
+  while read -r ns personal; do
+    if [[ "${2:-$personal}" == true && ("$app-" == "$ns-"* || "$ns-" == "$app-"*) ]]; then
+      taken "The name '${1}' is too close to '${ns}', which is in use: one goes on where the other ends."
+    fi
+  done <<<"$spaces"
+}
+
 # new-app <app> <repository id> [host...]
 # provision-app for a name and hosts that nobody has. The namespace says for
 # which repository it was made, and only that one gets its key again.
@@ -485,6 +502,7 @@ new_app() {
   # `create`, not `apply`: it fails when somebody else was faster, and a later
   # `apply` without the annotation leaves it alone.
   if [ -z "$found" ]; then
+    stands_apart "$app"
     kubectl create -f - >&2 <<EOF
 apiVersion: v1
 kind: Namespace

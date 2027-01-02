@@ -533,7 +533,7 @@ The same request makes it, when the token has the claim `personal` = true and
 
 | | |
 |---|---|
-| Name and hosts | `p-…`, and one to three hosts directly below `domains` |
+| Name and hosts | `p-…`, and one to three hosts directly below `domains`. Next to `p-shop` there is no `p-shop-two`: Traefik could take a Service of the one for a Service of the other |
 | Network | In: Traefik. Out: DNS and the internet. No other app, no service of the cluster, not the Kubernetes API, no private address and none of the nodes, the public one included |
 | What its key can make | Deployments, pods, Services of type ClusterIP, Ingresses for its own hosts, volumes, secrets, config maps. No databases, buckets or Middlewares |
 | Containers | Only images below its own registry path. Root in them is nobody on the node (`hostUsers: false`), with the seccomp profile of the container runtime, without raw sockets, and Pod Security `baseline` |

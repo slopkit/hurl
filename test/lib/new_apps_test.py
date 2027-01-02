@@ -58,6 +58,9 @@ with open(os.environ["CLUSTER"], "r+") as f:
                 old["annotations"].update(meta.get("annotations", {}))
             elif o["kind"] == cluster.get("refuses"):
                 sys.exit("the server could not do that")
+    elif line.startswith("get namespace -o"):
+        for name, space in spaces.items():
+            print(name, space["labels"].get("push.slopkit.dev/personal", ""))
     elif line.startswith("get namespace"):
         found = spaces.get(args[2])
         if found is None:
@@ -447,6 +450,20 @@ class NewApps(unittest.TestCase):
         self.assertEqual(self.make(**self.person("four", **other))[0], 200)
         self.refused(409, "no room", **self.person("five", **other))
         self.assertEqual(self.make()[1]["app"], "links")
+
+    def test_no_name_goes_on_where_that_of_a_personal_app_ends(self):
+        """Or Traefik takes a Service of the one for a Service of the other."""
+        self.open_to_everybody(each=9)
+        self.assertEqual(self.make(**self.person("my-shop"))[0], 200)
+        before = self.cluster()["applied"]
+        for app in ("p-my", "p-my-shop-two", "p-my--shop", "p--my-shop"):
+            self.refused(409, "too close", **self.person("other", app=app))
+        self.refused(409, "too close", app="p-my-shop-two")
+        self.assertEqual(self.cluster()["applied"], before)
+        self.assertEqual(self.make(**self.person("my-shopping"))[0], 200)
+        # It still gets its own key again, and ordinary apps have such names among themselves.
+        self.assertEqual(self.make(**self.person("my-shop"))[0], 200)
+        self.assertEqual(self.make(app="solomon-two")[0], 200)
 
     def test_no_key_for_a_namespace_that_is_not_closed(self):
         self.open_to_everybody()

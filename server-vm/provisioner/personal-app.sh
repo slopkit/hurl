@@ -349,6 +349,7 @@ new_personal_app() {
   if [ -n "$found" ] && ! is_personal "$app"; then
     taken "The name '${app}' is in use on the cluster."
   fi
+  [ -n "$found" ] || stands_apart "$app" true
   closed="$(personal_closed)"
 
   emit_personal_policies | apply_from_stdin >&2
