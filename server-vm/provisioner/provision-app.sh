@@ -358,8 +358,11 @@ EOF
   if [ -z "$ca" ]; then
     ca="$(admin_ca_data)"
   fi
-  printf '%s' "$token" | base64 -d >/dev/null 2>&1 || die "token Secret ${namespace}/${secret} has no decodable token"
-  write_kubeconfig "$(printf '%s' "$token" | base64 -d)" "$ca" "$namespace"
+  token="$(printf '%s' "$token" | base64 -d 2>/dev/null)" || die "token Secret ${namespace}/${secret} has no decodable token"
+  # The app's own key can write into this Secret, and a kubeconfig can name
+  # programs that whoever uses it runs.
+  [[ "$token" =~ ^[A-Za-z0-9._-]+$ ]] || die "token Secret ${namespace}/${secret} holds something else than a token"
+  write_kubeconfig "$token" "$ca" "$namespace"
 }
 
 issue_kubeconfig() {
@@ -446,6 +449,7 @@ ingress_hosts() {
 claim_name() {
   local app="${1:-}" repository="${2:-}" found hosts ns used host
   validate_dns_label "$app" "app name"
+  validate_dns_label "${app}-deploy" "service account"
   [[ "$repository" =~ ^[A-Za-z0-9-]+$ ]] || invalid "invalid repository id"
   shift 2
   if is_reserved_name "$app"; then

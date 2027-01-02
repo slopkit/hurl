@@ -431,6 +431,7 @@ class NewApps(unittest.TestCase):
         self.refused(409, "special rights", **self.person(app="p-rig"))
         self.refused(400, "org_slug", **self.person(org_slug=None))
         self.refused(400, "invalid place", **self.person(org_slug="../slopkit"))
+        self.refused(400, "longer than 63", **self.person(app="p-" + "a" * 55))
         # Only Pile's own claim counts, and only as what it is.
         for claim in (False, "true", 1, None):
             self.refused(403, "organisation", **self.person(personal=claim))

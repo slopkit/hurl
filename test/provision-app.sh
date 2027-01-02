@@ -64,7 +64,7 @@ case "\$cmd" in
     if [ "\$1" = secret ]; then
       # kubectl get secret NAME -n NS -o jsonpath='{.data.token|}'
       case "\$*" in
-        *data.token*) printf '%s' "c3RhdGljLXRva2Vu" ;;
+        *data.token*) cat "$WORKDIR/state/token" 2>/dev/null || printf '%s' "c3RhdGljLXRva2Vu" ;;
         *ca*) printf '%s' "Q0E=" ;;
       esac
       exit 0
@@ -169,6 +169,16 @@ fi
 grep -q 'kind: Role' <<<"$APPLY" && grep -q 'namespace: garage' <<<"$APPLY" \
   || fail "garage reader Role should live in garage"
 echo "ok: provision-app applies app namespace, scoped Role and RoleBinding, and prints a kubeconfig"
+
+# The app's key can write into the Secret that its token is read from.
+printf 'a.b-c_d\n      exec: {command: theirs}' | base64 -w0 >"$WORKDIR/state/token"
+if run_helper provision-app example >"$WORKDIR/out" 2>"$WORKDIR/err"; then
+  fail "a token that is more than a token must be refused"
+fi
+grep -q 'something else than a token' "$WORKDIR/err" || fail "the refusal should say why: $(cat "$WORKDIR/err")"
+[ ! -s "$WORKDIR/out" ] || fail "no kubeconfig with what an app wrote: $(cat "$WORKDIR/out")"
+rm "$WORKDIR/state/token"
+echo "ok: an app adds nothing to its kubeconfig"
 
 # An existing namespace that Push did not create is only taken over with --adopt.
 touch "$WORKDIR/state/ns/existing"
