@@ -382,7 +382,7 @@ pkgs.testers.runNixOSTest {
             assert status == 0, said
 
     with subtest("what its key cannot make"):
-        other = {"name": "push-personal"}
+        alone = {"topologyKey": "kubernetes.io/hostname", "labelSelector": {}, "namespaceSelector": {}}
         for why, words, thing in (
             ("an image of somebody else", "images have to be", pod({"image": "${links}:1"})),
             ("an image whose name only begins the same", "images have to be", pod({"image": "code.example.com/ola/shopping:1"})),
@@ -402,6 +402,7 @@ pkgs.testers.runNixOSTest {
             ("a file server", "volumes are", pod(volumes=[{"name": "a", "nfs": {"server": "10.0.0.1", "path": "/"}}])),
             ("a question asked by the node", "127.0.0.1", pod({"livenessProbe": {"httpGet": {"host": "127.0.0.1", "port": 7999}}})),
             ("a place before all others", "priorityClassName", pod(priorityClassName="system-node-critical")),
+            ("a node without anybody else", "no affinity", pod(nodeName="cluster", affinity={"podAntiAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": [alone]}})),
             ("more memory than there is for it", "exceeded quota", pod({"resources": {"limits": {"memory": "3Gi"}}})),
             ("the address of somebody else", "answers at", ingress(host="links.example.com")),
             ("every address", "answers at", ingress(host=None)),

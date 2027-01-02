@@ -111,6 +111,10 @@ spec:
         (!has(variables.pod.priorityClassName) || variables.pod.priorityClassName == '')
         && !has(variables.pod.resourceClaims)
       message: "no priorityClassName or resourceClaims"
+    # The scheduler keeps every pod that a running one has anti-affinity to off its
+    # node, whatever the namespace: no app here could start again.
+    - expression: "!has(variables.pod.affinity)"
+      message: "no affinity"
     - expression: "has(variables.pod.runtimeClassName) && variables.pod.runtimeClassName == 'push-personal'"
       message: "pods need `runtimeClassName: push-personal`, with which the node watches over their network"
 ---
